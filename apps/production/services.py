@@ -30,7 +30,8 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from qrcode.image.svg import SvgPathImage
 
-from apps.engineering.models import ProductionRoute, ProductionStation, SvgPattern
+from apps.engineering.models import ProductionRoute, ProductionStation
+from apps.engineering.svg_patterns import get_all_svg_patterns
 from apps.orders.models import OrderChangeLog, OrderItem, OrderItemsGroup, OrderStatus
 from apps.production.engine import (  # noqa: F401 — реэкспорт для views.py
     OrderSpec,
@@ -359,7 +360,7 @@ class ProductionDataService:
             'order_spec': order_spec_for_report,
             'spec_items': target_items,
             'order_spec_json': order_spec_for_report.model_dump_json(by_alias=True),
-            'svg_patterns': SvgPattern.objects.all(),
+            'svg_patterns': get_all_svg_patterns(),
             'report_type': report_type,
             'station': station,
             'station_comment': station_comment,

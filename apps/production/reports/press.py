@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List
 
-from apps.engineering.models import SvgPattern
+from apps.engineering.svg_patterns import get_all_svg_patterns
 from apps.production.engine.calculators.geometry import round_press_dimension
 from .common import get_field
 from .registry import BaseStationReport, ReportContext, register_report
@@ -170,5 +170,5 @@ class PressStationReport(BaseStationReport):
     def get_extra_context(self, ctx: ReportContext) -> Dict[str, Any]:
         return {
             'panel_groups': build_press_groups_data(ctx.station_items),
-            'svg_patterns': SvgPattern.objects.all(),
+            'svg_patterns': get_all_svg_patterns(),
         }

@@ -1,29 +1,6 @@
+import re
+
 from django.db import models
-
-
-class SvgPattern(models.Model):
-    name = models.CharField(
-        max_length=50,
-        unique=True,
-        verbose_name="מזהה (slug)",
-        help_text="מפתח באנגלית למזהה ה-SVG (לדוגמה: foam, tubular, honeycomb)",
-    )
-    title = models.CharField(max_length=100, verbose_name="שם")
-    width = models.PositiveIntegerField(default=20, verbose_name="רוחב אריח (px)")
-    height = models.PositiveIntegerField(default=20, verbose_name="גובה אריח (px)")
-    svg_content = models.TextField(
-        verbose_name="תוכן SVG פנימי",
-        help_text="תגיות rect, circle, path, line ללא תגית העטיפה <pattern>",
-    )
-
-    class Meta:
-        db_table = 'production_svgpattern'
-        verbose_name = "תבנית SVG"
-        verbose_name_plural = "תבניות SVG"
-        ordering = ['title']
-
-    def __str__(self):
-        return f"{self.title} ({self.name})"
 
 
 class PuzzleBlockPrototype(models.Model):
@@ -38,16 +15,18 @@ class PuzzleBlockPrototype(models.Model):
         help_text="לדוגמה: pine_timber, green_hdf, tubular_core",
     )
     name = models.CharField(max_length=100, verbose_name="שם")
-    fill_type = models.CharField(max_length=10, choices=FillType.choices, default=FillType.SOLID,
-                                 verbose_name="סוג מילוי")
+    fill_type = models.CharField(
+        max_length=10,
+        choices=FillType.choices,
+        default=FillType.SOLID,
+        verbose_name="סוג מילוי",
+    )
     fill_color = models.CharField(max_length=30, default="#fab005", verbose_name="צבע מילוי (HEX)")
-    pattern = models.ForeignKey(
-        SvgPattern,
-        on_delete=models.SET_NULL,
-        null=True,
+    pattern_svg = models.TextField(
         blank=True,
-        related_name="block_prototypes",
-        verbose_name="תבנית",
+        default="",
+        verbose_name="קוד SVG של תבנית",
+        help_text="תגית <pattern ...>...</pattern> או רק התוכן הפנימי (circle, path, line)",
     )
     border_color = models.CharField(max_length=30, default="#000000", verbose_name="צבע גבול")
     border_width = models.FloatField(default=1.0, verbose_name="עובי גבול")
@@ -60,6 +39,25 @@ class PuzzleBlockPrototype(models.Model):
         db_table = 'production_puzzleblockprototype'
         verbose_name = "אב טיפוס של בלוק פאזל"
         verbose_name_plural = "אבות טיפוס של בלוקי פאזל"
+        ordering = ['name']
+
+    @property
+    def pattern_id(self) -> str:
+        return f"pat_{self.code}"
+
+    @property
+    def svg_content(self) -> str:
+        raw = (self.pattern_svg or "").strip()
+        if not raw:
+            return ""
+        if raw.lstrip().startswith("<pattern"):
+            if re.search(r'\bid\s*=\s*["\'][^"\']*["\']', raw):
+                return re.sub(r'\bid\s*=\s*["\'][^"\']*["\']', f'id="{self.pattern_id}"', raw, count=1)
+            return raw.replace("<pattern", f'<pattern id="{self.pattern_id}"', 1)
+        return (
+            f'<pattern id="{self.pattern_id}" width="20" height="20" '
+            f'patternUnits="userSpaceOnUse">{raw}</pattern>'
+        )
 
     def __str__(self):
         return f"{self.name} [{self.code}]"
@@ -74,6 +72,7 @@ class PuzzlePreset(models.Model):
         db_table = 'production_puzzlepreset'
         verbose_name = "פריסט צומת (פיקטוגרמה)"
         verbose_name_plural = "פריסטים של צמתים (פיקטוגרמות)"
+        ordering = ['name']
 
     def __str__(self):
         return self.name

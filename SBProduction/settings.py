@@ -335,6 +335,24 @@ UNFOLD = {
                     },
                 ],
             },
+            {
+                "title": "כלים",  # твоя секция с инструментами / производством
+                "items": [
+                    # существующий пункт cnc-library:
+                    {
+                        "title": "מחולל ספריות CNC",
+                        "icon": "memory",
+                        "link": reverse_lazy("production:cnc-library-builder"),
+                    },
+                    # новый пункт для Puzzle Studio:
+                    {
+                        "title": "סטודיו פיקטוגרמות לפרס",
+                        "icon": "dashboard_customize",
+                        "link": reverse_lazy("production:puzzle-studio"),
+                        "permission": lambda request: request.user.is_staff,
+                    },
+                ],
+            }
         ],
     },
 }
