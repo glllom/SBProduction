@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, cnc_views
+from . import views, cnc_views, puzzle_studio_views
 
 app_name = 'production'
 
@@ -45,5 +45,13 @@ urlpatterns = [
     path('tracking/orders/<int:pk>/action/', views.order_tracking_station_action, name='order-tracking-action'),
 
     path('cnc-library/', cnc_views.cnc_library_builder_view, name='cnc-library-builder'),
+
+    # Визуальная студия пресетов пресса (Puzzle Studio)
+    path('puzzle-studio/', puzzle_studio_views.puzzle_studio_view, name='puzzle-studio'),
+    path('puzzle-studio/api/preset/save/', puzzle_studio_views.puzzle_preset_save_api, name='puzzle-preset-save'),
+    path('puzzle-studio/api/preset/<int:pk>/delete/', puzzle_studio_views.puzzle_preset_delete_api,
+         name='puzzle-preset-delete'),
+    path('puzzle-studio/api/prototype/save/', puzzle_studio_views.puzzle_prototype_save_api,
+         name='puzzle-prototype-save'),
 
 ]

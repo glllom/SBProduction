@@ -18,6 +18,7 @@ from apps.engineering.models import (
     ProductEngineeringRule,
     ProductionStation,
 )
+from apps.engineering.svg_patterns import get_all_svg_patterns
 from apps.orders.models import (
     Order,
     OrderChangeLog,
@@ -1209,7 +1210,17 @@ def _build_station_report_context(order, station, station_code, spec_obj, servic
     filtered_item_ids = {item.id for item in filtered_db_items}
 
     if spec_obj is not None:
-        res = ProductionDataService.extract_report_items(spec_obj, requested_batches)
+        effective_batches = requested_batches
+        if not effective_batches:
+            raw_batches = (
+                spec_obj.get('batches')
+                if isinstance(spec_obj, dict)
+                else getattr(spec_obj, 'batches', None)
+            )
+            if isinstance(raw_batches, dict):
+                effective_batches = list(raw_batches.keys())
+
+        res = ProductionDataService.extract_report_items(spec_obj, effective_batches)
         report_items, batches_label = (res[0], res[1]) if res[0] is not None else ([], "לא נבחרה אצווה")
         station_items = [
             it for it in report_items
@@ -1347,6 +1358,7 @@ def _render_named_report(request, pk: int, default_code: str, fallback_codes: tu
     handler = ReportRegistry.resolve_for_station(station=station, station_code=default_code)
     spec_obj, _ = TechnicalSpecService.get_or_build_spec(order, phase='phase2')
     service = ProductionDataService(order)
+    stage_label = _resolve_stage_label(order)
 
     ctx = _build_station_report_context(
         order=order,
@@ -1355,9 +1367,19 @@ def _render_named_report(request, pk: int, default_code: str, fallback_codes: tu
         spec_obj=spec_obj,
         service=service,
         requested_batches=request.GET.getlist('batch'),
-        stage_label=_resolve_stage_label(order),
+        stage_label=stage_label,
         is_master=False,
     )
+
+    if handler.use_master_wrapper:
+        return render(request, 'production/reports/master_report.html', {
+            'order': order,
+            'sections': [handler.build_master_section(ctx)],
+            'stage_label': stage_label,
+            'svg_patterns': get_all_svg_patterns(),
+            'now': timezone.now(),
+        })
+
     return render(request, handler.resolve_template_name(ctx), handler.build_context(ctx))
 
 
@@ -1479,3 +1501,425 @@ def order_tracking_station_action(request, pk):
         messages.warning(request, msg)
 
     return redirect(f"{reverse('production:order-tracking-detail', kwargs={'pk': order.pk})}?batch={batch_number}")
+
+
+@login_required
+def order_transfer_to_production(request, pk):
+    """
+    Unified entry point for production launch:
+    - From PHASE1_READY (GET): displays measurement entry form with gross heights and inner dimensions.
+    - From PHASE1_READY (POST): adds frame deltas to inner dimensions, saves nominal kit sizes,
+      starts Phase 2 and opens Master Report with autoprint.
+    - From NEW / reorder: launches production in 1-click and opens Master Report with autoprint.
+    """
+    order = get_object_or_404(Order, pk=pk)
+
+    if order.status == OrderStatus.PHASE1_READY:
+        try:
+            order_spec, _ = TechnicalSpecService.get_or_build_spec(order, phase='phase1')
+            valid_groups = order.groups.filter(
+                is_split_installation=True,
+                batch_number__isnull=False,
+                production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION,
+            )
+            requested_batches = list(valid_groups.values_list('batch_number', flat=True).distinct())
+
+            raw_items, _ = ProductionDataService.extract_report_items(
+                order_spec,
+                requested_batches=requested_batches,
+            )
+            raw_items = raw_items if raw_items is not None else []
+        except Exception:
+            raw_items = []
+
+        item_deltas = {}
+        for it in raw_items:
+            it_id = it.get('item_id') if isinstance(it, dict) else getattr(it, 'item_id', None)
+            nom_w = float(it.get('width') if isinstance(it, dict) else getattr(it, 'width', 0.0) or 0.0)
+            nom_h = float(it.get('height') if isinstance(it, dict) else getattr(it, 'height', 0.0) or 0.0)
+            inn_w = float(it.get('inner_width') if isinstance(it, dict) else getattr(it, 'inner_width', 0.0) or nom_w)
+            inn_h = float(it.get('inner_height') if isinstance(it, dict) else getattr(it, 'inner_height', 0.0) or nom_h)
+
+            item_deltas[it_id] = {
+                'delta_w': nom_w - inn_w,
+                'delta_h': nom_h - inn_h,
+            }
+
+        if request.method == 'POST':
+            with transaction.atomic():
+                items_by_id = {
+                    item.id: item for item in OrderItem.objects.filter(
+                        group__order=order
+                    ).select_related('group__product__product_family').exclude(
+                        group__production_state__in=[
+                            OrderItemsGroup.ProductionState.WAITING,
+                            OrderItemsGroup.ProductionState.CANCELED,
+                        ]
+                    )
+                }
+                change_logs = []
+                clearance_cache = {}
+
+                for item_id, order_item in items_by_id.items():
+                    modified = False
+                    mark = order_item.mark or str(item_id)
+                    deltas = item_deltas.get(item_id, {'delta_w': 0.0, 'delta_h': 0.0})
+
+                    top_clearance = 0.3
+                    product = order_item.group.product if order_item.group else None
+                    if product:
+                        if product.id not in clearance_cache:
+                            clearance_cache[product.id] = float(
+                                ProductEngineeringRule.resolve_for_product(product).leaf_top_clearance
+                            )
+                        top_clearance = clearance_cache[product.id]
+
+                    for field in ['height', 'width', 'wall']:
+                        key = f"item_{item_id}_{field}"
+                        inner_key = f"item_{item_id}_inner_{field}"
+                        val = request.POST.get(inner_key) if inner_key in request.POST else request.POST.get(key)
+
+                        if val is not None and val.strip() != '':
+                            try:
+                                measured_val = float(val)
+
+                                if field == 'width':
+                                    new_val = round(measured_val + deltas['delta_w'], 1)
+                                elif field == 'height':
+                                    new_val = round(measured_val + deltas['delta_h'], 1)
+                                else:
+                                    new_val = measured_val
+
+                                old_val = float(getattr(order_item, field)) if getattr(order_item, field) else None
+                                if new_val != old_val:
+                                    setattr(order_item, field, new_val)
+                                    modified = True
+                                    change_logs.append(OrderChangeLog(
+                                        order=order,
+                                        user=request.user,
+                                        field_name=f"Item {mark} {field.capitalize()}",
+                                        old_value=str(old_val) if old_val is not None else "None",
+                                        new_value=str(new_val) if new_val is not None else "None",
+                                    ))
+                            except (ValueError, TypeError):
+                                pass
+
+                    lh_key = f"item_{item_id}_lock_height"
+                    if lh_key in request.POST:
+                        try:
+                            val = request.POST.get(lh_key)
+                            gross_lh = float(val) if val else None
+                            new_lh = round(gross_lh - top_clearance, 2) if gross_lh is not None else None
+                            old_lh = float(order_item.custom_lock_height) if order_item.custom_lock_height else None
+                            if new_lh != old_lh:
+                                order_item.custom_lock_height = new_lh
+                                modified = True
+                                change_logs.append(OrderChangeLog(
+                                    order=order,
+                                    user=request.user,
+                                    field_name=f"Item {mark} Lock Height",
+                                    old_value=str(old_lh) if old_lh is not None else "None",
+                                    new_value=str(new_lh) if new_lh is not None else "None",
+                                ))
+                        except (ValueError, TypeError):
+                            pass
+
+                    for i in range(1, 6):
+                        hh_key = f"item_{item_id}_hinge_height_{i - 1}"
+                        field_name = f"custom_hinge{i}"
+                        if hh_key in request.POST:
+                            try:
+                                val = request.POST.get(hh_key)
+                                gross_hh = float(val) if val else None
+                                new_hh = round(gross_hh - top_clearance, 2) if gross_hh is not None else None
+                                old_hh = (
+                                    float(getattr(order_item, field_name))
+                                    if getattr(order_item, field_name)
+                                    else None
+                                )
+                                if new_hh != old_hh:
+                                    setattr(order_item, field_name, new_hh)
+                                    modified = True
+                                    change_logs.append(OrderChangeLog(
+                                        order=order,
+                                        user=request.user,
+                                        field_name=f"Item {mark} Hinge {i}",
+                                        old_value=str(old_hh) if old_hh is not None else "None",
+                                        new_value=str(new_hh) if new_hh is not None else "None",
+                                    ))
+                            except (ValueError, TypeError):
+                                pass
+
+                    if modified:
+                        order_item.save()
+
+                if change_logs:
+                    OrderChangeLog.objects.bulk_create(change_logs)
+
+                launch_errors = OrderProductionService.validate_launch_rules(order)
+                if launch_errors:
+                    for err in launch_errors:
+                        messages.error(request, err)
+                    return redirect('order-detail', pk=pk)
+
+                new_groups = list(order.groups.filter(production_state=OrderItemsGroup.ProductionState.NEW))
+                if new_groups:
+                    released_batch = order.current_batch or 1
+                    OrderProductionService._release_groups_to_batch(new_groups, released_batch)
+                    order.current_batch = released_batch + 1
+                    order.save(update_fields=['current_batch'])
+
+                old_status = order.status
+                order.status = OrderStatus.PHASE2_PRODUCTION
+                order.save(update_fields=['status'])
+                OrderChangeLog.objects.create(
+                    order=order,
+                    user=request.user,
+                    field_name='status',
+                    old_value=old_status,
+                    new_value=order.status,
+                )
+
+                TechnicalSpecService.get_or_build_spec(
+                    order, phase='phase2', force_rebuild=True, user=request.user
+                )
+
+                active_phase2_groups = order.groups.filter(
+                    production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION
+                )
+                for group in active_phase2_groups:
+                    StationTrackingService.initialize_batch_progress(group)
+
+            active_batches = sorted({
+                g.batch_number for g in active_phase2_groups if g.batch_number is not None
+            })
+            batch_qs = ''.join(f'&batch={b}' for b in active_batches)
+            master_url = (
+                f"{reverse('production:station-report', kwargs={'pk': pk})}"
+                f"?station=ALL{batch_qs}&autoprint=1"
+            )
+            messages.success(request, "ההזמנה הועברה לשלב ב' בהצלחה.")
+            return redirect(master_url)
+
+        items_data = []
+
+        for item in raw_items:
+            item_copy = dict(item) if isinstance(item, dict) else {
+                'item_id': getattr(item, 'item_id', None),
+                'mark': getattr(item, 'mark', ''),
+                'leaf_top_clearance': getattr(item, 'leaf_top_clearance', 0.3),
+                'inner_width': getattr(item, 'inner_width', None) or getattr(item, 'width', 0.0),
+                'inner_height': getattr(item, 'inner_height', None) or getattr(item, 'height', 0.0),
+                'lock_name': getattr(item, 'lock_name', ''),
+                'lock_height_on_frame': getattr(item, 'lock_height_on_frame', None),
+                'lock_height': getattr(item, 'lock_height', None),
+                'hinge_name': getattr(item, 'hinge_name', ''),
+                'hinge_heights_on_frame': getattr(item, 'hinge_heights_on_frame', []),
+                'hinge_heights': getattr(item, 'hinge_heights', []),
+            }
+
+            top_clearance = abs(float(item_copy.get('leaf_top_clearance') or 0.3))
+
+            item_copy['inner_width'] = item_copy.get('inner_width') or 0.0
+            item_copy['inner_height'] = item_copy.get('inner_height') or 0.0
+
+            if 'lock_height_on_frame' in item_copy and item_copy['lock_height_on_frame'] is not None:
+                item_copy['lock_height'] = item_copy['lock_height_on_frame']
+            elif item_copy.get('lock_height') is not None:
+                item_copy['lock_height'] = round(float(item_copy['lock_height']) + top_clearance, 2)
+
+            gross_hinges = []
+            if item_copy.get('hinge_heights_on_frame'):
+                gross_hinges = [h for h in item_copy['hinge_heights_on_frame'] if h is not None]
+            elif item_copy.get('hinge_heights'):
+                gross_hinges = [
+                    round(float(h) + top_clearance, 2)
+                    for h in item_copy['hinge_heights']
+                    if h is not None
+                ]
+
+            item_copy['padded_hinges'] = (list(gross_hinges) + [None] * 5)[:5]
+            items_data.append(item_copy)
+
+        return render(request, 'production/transfer_to_phase2_form.html', {
+            'order': order,
+            'items_data': items_data,
+        })
+
+    is_ajax = (
+            request.headers.get('x-requested-with') == 'XMLHttpRequest'
+            or 'application/json' in request.headers.get('Accept', '')
+    )
+
+    try:
+        OrderProductionService.start_production(order, user=request.user)
+        released_batch = (order.current_batch or 2) - 1
+        master_url = (
+            f"{reverse('production:station-report', kwargs={'pk': pk})}"
+            f"?station=ALL&batch={released_batch}&autoprint=1"
+        )
+
+        if is_ajax:
+            return JsonResponse({
+                'status': 'ok',
+                'message': 'The order was successfully transferred to production.',
+                'master_report_url': master_url,
+            })
+
+        messages.success(request, "The order was successfully transferred to production.")
+        return redirect(master_url)
+    except (ValueError, OrderValidationError) as e:
+        errors = getattr(e, 'errors', [str(e)])
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'errors': errors}, status=400)
+        for err in errors:
+            messages.error(request, err)
+
+    return redirect('order-detail', pk=pk)
+
+
+def _get_master_printable_stations(order, requested_batches: list) -> list:
+    """
+    Возвращает список релевантных печатных станций для Master Print:
+    - только станции с is_report=True и без WAREHOUSE;
+    - в PHASE1_PRODUCTION (раздельный монтаж) — только станции Фазы 1;
+    - в PHASE2_PRODUCTION — пропускаем станции Фазы 1, если среди печатаемых групп нет обычных дверей.
+    """
+    raw_stations = order.get_production_stations()
+    if not raw_stations:
+        raw_stations = list(
+            ProductionStation.objects.exclude(
+                specification_type=ProductionStation.SpecType.NONE
+            ).filter(active=True)
+        )
+
+    stations = [
+        st for st in raw_stations
+        if getattr(st, 'is_report', True) and (st.code or '').upper() != 'WAREHOUSE'
+    ]
+
+    if order.has_split_installation:
+        if order.status == OrderStatus.PHASE1_PRODUCTION:
+            stations = [st for st in stations if st.is_phase1]
+        elif order.status == OrderStatus.PHASE2_PRODUCTION:
+            groups_qs = order.groups.filter(
+                production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION
+            )
+            if requested_batches:
+                batch_ints = [int(b) for b in requested_batches if str(b).isdigit()]
+                if batch_ints:
+                    groups_qs = groups_qs.filter(batch_number__in=batch_ints)
+            has_regular_groups = groups_qs.filter(is_split_installation=False).exists()
+            if not has_regular_groups:
+                stations = [st for st in stations if not st.is_phase1]
+
+    return stations
+
+
+@login_required
+def station_report(request, pk):
+    """
+    Единая точка входа для всех печатных HTML-отчётов станций.
+    И одиночный отчёт (?station=<CODE>), и Master Print (?station=ALL) рендерятся через
+    единый шаблон master_report.html (DRY/KISS). Накладная склада (?station=WAREHOUSE)
+    всегда остаётся автономной и не включается в Master Print.
+    """
+    from apps.production.reports import ReportRegistry
+
+    order = get_object_or_404(Order, pk=pk)
+    station_code = request.GET.get('station') or request.GET.get('type') or 'ALL'
+    requested_batches = request.GET.getlist('batch')
+    stage_label = _resolve_stage_label(order)
+    service = ProductionDataService(order)
+    svg_patterns = get_all_svg_patterns()
+
+    # 1. Master Print Mode (все релевантные печатные станции заказа в одном документе)
+    if station_code.upper() in ('ALL', 'IN_PRODUCTION', 'FULL', 'FULL_PRODUCTION'):
+        stations = _get_master_printable_stations(order, requested_batches)
+        spec_cache = {}
+        sections = []
+
+        for station in stations:
+            handler = ReportRegistry.resolve_for_station(station=station, station_code=station.code)
+            if not handler.include_in_master or handler.code == 'warehouse':
+                continue
+
+            phase = 'phase1' if station.is_phase1 else 'phase2'
+            try:
+                val_res = OrderValidationService.validate_for_report(order, station=station)
+                val_res.raise_if_invalid()
+                if phase not in spec_cache:
+                    spec_cache[phase], _ = TechnicalSpecService.get_or_build_spec(order, phase=phase)
+                spec_obj = spec_cache[phase]
+            except Exception as e:
+                errors = getattr(e, 'errors', [str(e)])
+                return render(request, 'production/report_validation_error.html', {
+                    'order': order,
+                    'errors': errors,
+                    'validation_errors': errors,
+                    'validation_type': 'PARTIAL' if phase == 'phase1' else 'FULL',
+                    'phase': phase,
+                    'report_label': station.label or station.name or "דוחות ייצור",
+                })
+
+            ctx = _build_station_report_context(
+                order, station, station.code, spec_obj, service, requested_batches, stage_label, is_master=True
+            )
+            if ctx.station_items or not order.groups.exists():
+                sections.append(handler.build_master_section(ctx))
+
+        return render(request, 'production/reports/master_report.html', {
+            'order': order,
+            'sections': sections,
+            'stage_label': stage_label,
+            'svg_patterns': svg_patterns,
+            'now': timezone.now(),
+        })
+
+    # 2. Individual Station Report Mode
+    station = ProductionStation.objects.filter(code__iexact=station_code).first()
+    if not station:
+        if station_code.upper() == 'PHASE1_FRAMES':
+            station = ProductionStation.objects.filter(is_phase1=True).first()
+        elif station_code.upper() == 'PHASE2_DOORS':
+            station = ProductionStation.objects.filter(code__in=['DOORS', 'PRESS']).first()
+
+    handler = ReportRegistry.resolve_for_station(station=station, station_code=station_code)
+    phase = 'phase1' if (station and station.is_phase1) or station_code.upper() == 'PHASE1_FRAMES' else 'phase2'
+
+    spec_obj = None
+    if handler.requires_spec:
+        try:
+            val_res = OrderValidationService.validate_for_report(order, report_type=station_code, station=station)
+            val_res.raise_if_invalid()
+            spec_obj, _ = TechnicalSpecService.get_or_build_spec(order, phase=phase)
+        except Exception as e:
+            errors = getattr(e, 'errors', [str(e)])
+            return render(request, 'production/report_validation_error.html', {
+                'order': order,
+                'errors': errors,
+                'validation_errors': errors,
+                'validation_type': 'PARTIAL' if phase == 'phase1' else 'FULL',
+                'phase': phase,
+                'report_label': (station.label if station else station_code) or "דוח ייצור",
+            })
+
+    ctx = _build_station_report_context(
+        order, station, station_code, spec_obj, service, requested_batches, stage_label, is_master=False
+    )
+
+    is_warehouse = (
+            station_code.upper() == 'WAREHOUSE'
+            or (station is not None and (station.code or '').upper() == 'WAREHOUSE')
+            or handler.code == 'warehouse'
+    )
+    if handler.use_master_wrapper and not is_warehouse:
+        return render(request, 'production/reports/master_report.html', {
+            'order': order,
+            'sections': [handler.build_master_section(ctx)],
+            'stage_label': stage_label,
+            'svg_patterns': svg_patterns,
+            'now': timezone.now(),
+        })
+
+    return render(request, handler.resolve_template_name(ctx), handler.build_context(ctx))

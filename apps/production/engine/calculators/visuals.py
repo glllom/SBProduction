@@ -168,7 +168,7 @@ def _create_block(
         h=h,
         fill_type=proto.fill_type,
         fill_color=cfg.get('fill_color') or proto.fill_color,
-        pattern_name=proto.pattern.name if proto.pattern else None,
+        pattern_name=proto.pattern_id if (proto.fill_type == 'PATTERN' and proto.pattern_svg) else None,
         border_color=cfg.get('border_color') or proto.border_color,
         border_width=cfg.get('border_width', proto.border_width),
         opacity=cfg.get('opacity', proto.opacity),

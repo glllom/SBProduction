@@ -9,7 +9,6 @@ from .puzzles import (
     CustomizerPuzzleMapping,
     PuzzleBlockPrototype,
     PuzzlePreset,
-    SvgPattern,
 )
 from .routing import (
     CustomizerProductionStation,
@@ -33,7 +32,6 @@ __all__ = [
     'HardwareMacroFile',
     'CustomizerMacroFile',
     'FrontEngravingFile',
-    'SvgPattern',
     'PuzzleBlockPrototype',
     'PuzzlePreset',
     'CustomizerPuzzleMapping',

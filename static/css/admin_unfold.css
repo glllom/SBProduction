@@ -5,6 +5,12 @@
     --sb-primary-soft: color-mix(in srgb, var(--sb-primary) 14%, #fff);
     --sb-primary-text: color-mix(in srgb, var(--sb-primary) 70%, #000);
 
+    --sb-danger: #c9534a;
+    --sb-danger-hover: color-mix(in srgb, var(--sb-danger) 85%, #000);
+    --sb-danger-soft: #fbe7e5;
+    --sb-danger-border: #f2c3be;
+    --sb-danger-text: #8e2f28;
+
     --sb-bg: #f3f6f5;
     --sb-surface: #ffffff;
     --sb-surface-muted: #e1e9ec;
@@ -405,4 +411,57 @@ html[dir="rtl"] .selector-chooser .selector-add,
 html[dir="rtl"] .selector-chooser .selector-remove {
     display: inline-flex;
     transform: scaleX(-1);
+}
+
+/* ---------- 8. Кнопка «Удалить» внизу формы: крайний правый угол + пастельный красный ---------- */
+/* В RTL flex-row-reverse идёт слева направо, поэтому mr-auto прижимает кнопку к центру.
+   Переключаем отступ на margin-left: auto, чтобы увести удаление к правому краю. */
+html[dir="rtl"] #submit-row a[href*="/delete/"],
+html[dir="rtl"] #submit-row div:has(> a[href*="/delete/"]):not(:has(button[type="submit"], input[type="submit"])),
+html[dir="rtl"] .submit-row a.deletelink {
+    margin-left: auto !important;
+    margin-right: 0 !important;
+}
+
+#submit-row a[href*="/delete/"],
+.submit-row a.deletelink {
+    background-color: var(--sb-danger-soft) !important;
+    color: var(--sb-danger-text) !important;
+    border: 1px solid var(--sb-danger-border) !important;
+    box-shadow: none !important;
+    font-weight: 500 !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+#submit-row a[href*="/delete/"]:hover,
+.submit-row a.deletelink:hover {
+    background-color: var(--sb-danger-hover) !important;
+    border-color: color-mix(in srgb, var(--sb-danger) 42%, #ffffff) !important;
+    color: color-mix(in srgb, var(--sb-danger) 95%, #000000) !important;
+    color: #fff !important;
+}
+
+
+html[dir="rtl"] #content details > summary {
+    position: relative;
+    padding-inline-end: 2.5rem !important;
+}
+
+html[dir="rtl"] #content details > summary::after {
+    left: 1rem !important;
+    right: auto !important;
+    float: left !important;
+    margin-inline-start: auto !important;
+    margin-inline-end: 0 !important;
+    padding: 0 !important;
+}
+
+/* ---------- 10. Компактные текстовые поля (~2 строки вместо 10) ---------- */
+/* Без !important на height, чтобы сохранилась возможность растягивать поле мышкой за уголок */
+#content form textarea:not([name="rules"]):not([name="blocks_config"]):not([name="bom_overrides"]) {
+    height: 3.85rem;
+    min-height: 3.5rem !important;
+    max-width: 75% !important;
+    line-height: 1.4 !important;
+    resize: vertical !important;
 }

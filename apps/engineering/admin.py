@@ -1,6 +1,8 @@
 from django import forms
 from django.contrib import admin
 from django.db import models
+from django.urls import reverse
+from django.utils.html import format_html
 from django_json_widget.widgets import JSONEditorWidget
 from unfold.admin import ModelAdmin, TabularInline
 
@@ -20,7 +22,6 @@ from .models import (
     ProductionStation,
     PuzzleBlockPrototype,
     PuzzlePreset,
-    SvgPattern,
 )
 
 JSON_FORMFIELD_OVERRIDES = {
@@ -267,17 +268,11 @@ class ProductionRouteAdmin(ModelAdmin):
     display_products.short_description = 'מוצרים'
 
 
-@admin.register(SvgPattern)
-class SvgPatternAdmin(ModelAdmin):
-    list_display = ('title', 'name', 'width', 'height')
-    search_fields = ('title', 'name')
-
-
 @admin.register(PuzzleBlockPrototype)
 class PuzzleBlockPrototypeAdmin(ModelAdmin):
-    list_display = ('name', 'code', 'fill_type', 'fill_color', 'pattern', 'border_color')
+    list_display = ('name', 'code', 'fill_type', 'fill_color', 'pattern_svg', 'border_color')
     list_filter = ('fill_type',)
-    list_select_related = ('pattern',)
+    list_select_related = ('pattern_svg',)
     search_fields = ('name', 'code')
 
 
@@ -289,10 +284,15 @@ class CustomizerPuzzleMappingInline(TabularInline):
 
 @admin.register(PuzzlePreset)
 class PuzzlePresetAdmin(ModelAdmin):
-    list_display = ('name', 'description')
+    list_display = ('name', 'description', 'open_in_studio')
     search_fields = ('name', 'description')
     save_as = True
     inlines = [CustomizerPuzzleMappingInline]
+
+    @admin.display(description="סטודיו ויזואלי")
+    def open_in_studio(self, obj):
+        url = f"{reverse('production:puzzle-studio')}?preset={obj.pk}"
+        return format_html('<a class="text-primary-600 font-semibold" href="{}">פתח בעורך ↗</a>', url)
 
 
 @admin.register(CustomizerPuzzleMapping)
