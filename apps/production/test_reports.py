@@ -18,20 +18,21 @@ class MasterReportTemplateTests(TestCase):
         self.order = Order.objects.create(
             order_number='ORD-TEST-PRINT-001',
             customer='Israel Israeli',
-            status=OrderStatus.NEW
+            status=OrderStatus.NEW,
         )
 
     def test_base_report_template_elements(self):
-        """Проверка наличия базового шаблона с кнопками Печать и Отмена"""
+        """Проверка наличия базового шаблона с кнопками Печать, Закрыть и автопечатью"""
         content = render_to_string('production/reports/base_report.html', {
-            'order': self.order
+            'order': self.order,
         })
         self.assertIn('window.print()', content)
         self.assertIn('window.close()', content)
         self.assertIn('no-print', content)
+        self.assertIn('autoprint', content)
 
     def test_master_report_template_rendering(self):
-        """Проверка рендеринга мастер-отчета с базовым шаблоном и разрывом страниц"""
+        """Проверка рендеринга мастер-отчёта с несколькими секциями"""
         sections = [
             {
                 'station_code': 'FRAMES',
@@ -41,6 +42,7 @@ class MasterReportTemplateTests(TestCase):
                 'groups_data': [],
                 'enriched_frames_items': [],
                 'enriched_doors_items': [],
+                'is_portrait': False,
             },
             {
                 'station_code': 'DOORS',
@@ -50,7 +52,8 @@ class MasterReportTemplateTests(TestCase):
                 'groups_data': [],
                 'enriched_frames_items': [],
                 'enriched_doors_items': [],
-            }
+                'is_portrait': False,
+            },
         ]
         content = render_to_string('production/reports/master_report.html', {
             'order': self.order,
@@ -59,22 +62,16 @@ class MasterReportTemplateTests(TestCase):
         })
         self.assertIn('window.print()', content)
         self.assertIn('window.close()', content)
-        self.assertIn('מאסטר דו\'\'ח ייצור', content)
+        self.assertIn("מאסטר דו''ח ייצור", content)
 
-    def test_individual_reports_extend_base(self):
-        """Проверка, что отдельные шаблоны отчетов содержат кнопки управления печатью и контент"""
-        report_templates = [
-            'production/reports/alum_frames_report.html',
-            'production/reports/alum_doors_report.html',
-            'production/reports/cut_sheets_report.html',
-            'production/reports/report_facing.html',
-            'production/reports/report_press.html',
-            'production/reports/report_wood_frames.html',
+    def test_standalone_reports_extend_base(self):
+        """Проверка автономных шаблонов отчётов (не идущих через master_report.html)"""
+        standalone_templates = [
             'production/reports/report_warehouse_hardware.html',
             'production/reports/split_measurer_report.html',
             'production/reports/order_sketches_report.html',
         ]
-        for tmpl in report_templates:
+        for tmpl in standalone_templates:
             content = render_to_string(tmpl, {
                 'order': self.order,
                 'batches_label': 'הכל',
@@ -82,38 +79,40 @@ class MasterReportTemplateTests(TestCase):
             self.assertIn('window.print()', content, f"Template {tmpl} missing print button")
             self.assertIn('window.close()', content, f"Template {tmpl} missing close/cancel button")
 
-    def test_portrait_orientation_in_reports(self):
-        """Проверка портретной ориентации для отчетов пресса и деревянных коробок"""
-        portrait_templates = [
-            'production/reports/report_press.html',
-            'production/reports/report_wooden_frames.html',
-            'production/reports/report_wood_frames.html',
+    def test_single_section_master_report_orientations(self):
+        """Проверка портретной и альбомной ориентации для одиночных отчётов через master_report.html"""
+        cases = [
+            ('production/includes/report_press.html', 'פרס', True, 'portrait'),
+            ('production/includes/report_wood_frames.html', 'משקופי עץ', True, 'portrait'),
+            ('production/includes/report_alum_doors.html', 'דלתות אלומיניום', False, 'landscape'),
+            ('production/includes/report_alum_frames.html', 'משקופי אלומיניום', False, 'landscape'),
+            ('production/includes/report_cut_sheets.html', 'חיתוך לוחות', False, 'landscape'),
+            ('production/includes/report_facing.html', 'חזיתות', False, 'landscape'),
         ]
-        for tmpl in portrait_templates:
-            content = render_to_string(tmpl, {
+        for include_tmpl, label, is_portrait, expected_cls in cases:
+            content = render_to_string('production/reports/master_report.html', {
                 'order': self.order,
+                'sections': [{
+                    'station_code': 'TEST',
+                    'report_label': label,
+                    'include_template': include_tmpl,
+                    'order_spec': None,
+                    'groups_data': [],
+                    'enriched_frames_items': [],
+                    'enriched_doors_items': [],
+                    'panel_groups': [],
+                    'frame_groups': [],
+                    'facings_data': [],
+                    'is_portrait': is_portrait,
+                }],
                 'batches_label': 'הכל',
             })
-            self.assertIn('portrait', content, f"Template {tmpl} missing portrait class/style")
-            self.assertIn('size: A4 portrait', content, f"Template {tmpl} missing @page size: A4 portrait")
-
-    def test_landscape_orientation_in_reports(self):
-        """Проверка альбомной ориентации для отчетов алюминиевых дверей, משקופים и раскроя листов"""
-        landscape_templates = [
-            'production/reports/alum_doors_report.html',
-            'production/reports/alum_frames_report.html',
-            'production/reports/cut_sheets_report.html',
-        ]
-        for tmpl in landscape_templates:
-            content = render_to_string(tmpl, {
-                'order': self.order,
-                'batches_label': 'הכל',
-            })
-            self.assertIn('landscape', content, f"Template {tmpl} missing landscape class/style")
-            self.assertIn('size: A4 landscape', content, f"Template {tmpl} missing @page size: A4 landscape")
+            self.assertIn(f'page mb-4 {expected_cls}', content, f"{include_tmpl} missing {expected_cls} class")
+            self.assertIn(f'{label} - הזמנה {self.order.order_number}', content)
+            self.assertIn('window.print()', content)
 
     def test_master_report_mixed_orientations(self):
-        """Проверка смешанной ориентации (портретной и альбомной) в мастер-отчете"""
+        """Проверка смешанной ориентации (портретной и альбомной) в мастер-отчёте"""
         sections = [
             {
                 'station_code': 'PRESS',
@@ -121,6 +120,7 @@ class MasterReportTemplateTests(TestCase):
                 'include_template': 'production/includes/report_press.html',
                 'order_spec': None,
                 'groups_data': [],
+                'panel_groups': [],
                 'is_portrait': True,
             },
             {
@@ -129,8 +129,9 @@ class MasterReportTemplateTests(TestCase):
                 'include_template': 'production/includes/report_alum_doors.html',
                 'order_spec': None,
                 'groups_data': [],
+                'enriched_doors_items': [],
                 'is_portrait': False,
-            }
+            },
         ]
         content = render_to_string('production/reports/master_report.html', {
             'order': self.order,
@@ -141,50 +142,57 @@ class MasterReportTemplateTests(TestCase):
         self.assertIn('page mb-4 landscape', content)
 
     def test_split_measurer_report_standalone(self):
-        """Проверка, что отчет замерщика изолирован и имеет собственные стили"""
+        """Проверка, что отчёт замерщика изолирован и содержит заголовок"""
         content = render_to_string('production/reports/split_measurer_report.html', {
             'order': self.order,
         })
         self.assertIn('window.print()', content)
         self.assertIn('window.close()', content)
-        self.assertIn('דו\'\'ח למדידה', content)
+        self.assertIn('דו"ח למדידה', content)
 
     @patch('apps.production.services.OrderValidationService.validate_for_report')
     @patch('apps.production.services.TechnicalSpecService.get_or_build_spec')
-    def test_station_report_master_portrait_detection(self, mock_get_spec, mock_validate):
-        """Проверка корректности определения портретной ориентации в представлении station_report"""
+    def test_station_report_master_portrait_detection_and_warehouse_exclusion(self, mock_get_spec, mock_validate):
+        """Проверка ориентации секций в station_report(?station=ALL) и исключения WAREHOUSE"""
         from apps.production.services import ValidationResult
-        val_res = ValidationResult(is_valid=True, errors=[])
-        mock_validate.return_value = val_res
+        mock_validate.return_value = ValidationResult(is_valid=True, errors=[])
         mock_get_spec.return_value = (None, False)
 
-        press_station = ProductionStation.objects.create(
-            name='פרס', code='PRESS', label='פרס', template_name='production/reports/report_press.html', active=True,
-            has_specification=True
-        )
-        wood_frames_station = ProductionStation.objects.create(
-            name='משקופים', code='FRAMES', label='משקופים', template_name='production/reports/report_wood_frames.html',
-            active=True, has_specification=True
-        )
-        alum_doors_station = ProductionStation.objects.create(
-            name='דלתות', code='alum_doors', label='דלתות', template_name='production/reports/alum_doors_report.html',
-            active=True, has_specification=True
-        )
+        stations_cfg = [
+            ('PRESS', 'פרס', 'production/includes/report_press.html'),
+            ('FRAMES', 'משקופים', 'production/includes/report_wood_frames.html'),
+            ('alum_doors', 'דלתות', 'production/includes/report_alum_doors.html'),
+            ('WAREHOUSE', 'מחסן', 'production/reports/report_warehouse_hardware.html'),
+        ]
+        for code, title, tmpl in stations_cfg:
+            ProductionStation.objects.update_or_create(
+                code=code,
+                defaults={
+                    'name': title,
+                    'label': title,
+                    'template_name': tmpl,
+                    'active': True,
+                    'specification_type': ProductionStation.SpecType.REPORT,
+                },
+            )
 
-        response = self.client.get(reverse('production:station-report', kwargs={'pk': self.order.id}) + "?station=ALL")
+        response = self.client.get(reverse('production:station-report', kwargs={'pk': self.order.id}) + '?station=ALL')
         self.assertEqual(response.status_code, 200)
         sections = response.context['sections']
-
         sec_map = {s['station_code']: s for s in sections}
-        if 'PRESS' in sec_map:
-            self.assertTrue(sec_map['PRESS']['is_portrait'])
-            self.assertEqual(sec_map['PRESS']['include_template'], 'production/includes/report_press.html')
-        if 'FRAMES' in sec_map:
-            self.assertTrue(sec_map['FRAMES']['is_portrait'])
-            self.assertEqual(sec_map['FRAMES']['include_template'], 'production/includes/report_wood_frames.html')
-        if 'alum_doors' in sec_map:
-            self.assertFalse(sec_map['alum_doors']['is_portrait'])
-            self.assertEqual(sec_map['alum_doors']['include_template'], 'production/includes/report_alum_doors.html')
+
+        self.assertNotIn('WAREHOUSE', sec_map)
+        self.assertIn('PRESS', sec_map)
+        self.assertTrue(sec_map['PRESS']['is_portrait'])
+        self.assertEqual(sec_map['PRESS']['include_template'], 'production/includes/report_press.html')
+
+        self.assertIn('FRAMES', sec_map)
+        self.assertTrue(sec_map['FRAMES']['is_portrait'])
+        self.assertEqual(sec_map['FRAMES']['include_template'], 'production/includes/report_wood_frames.html')
+
+        self.assertIn('alum_doors', sec_map)
+        self.assertFalse(sec_map['alum_doors']['is_portrait'])
+        self.assertEqual(sec_map['alum_doors']['include_template'], 'production/includes/report_alum_doors.html')
 
     @patch('apps.production.views.StationTrackingService.get_station_batch_summary')
     def test_print_all_filters_by_station(self, mock_summary):

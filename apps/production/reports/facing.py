@@ -30,7 +30,6 @@ def _extract_sketch_url(db_item: OrderItem) -> Optional[str]:
 class FacingStationReport(BaseStationReport):
     """Отчёт облицовок с полностраничным выводом эскиза на каждую позицию."""
 
-    template_name = 'production/reports/report_facing.html'
     include_template = 'production/includes/report_facing.html'
     default_label = 'דו"ח חיפויים'
 

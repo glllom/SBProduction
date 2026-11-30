@@ -12,7 +12,6 @@ from .registry import BaseStationReport, ReportContext, register_report
 class CutSheetsStationReport(BaseStationReport):
     """Отчёт раскроя алюкобонда, наружных/внутренних панелей и реек."""
 
-    template_name = 'production/reports/cut_sheets_report.html'
     include_template = 'production/includes/report_cut_sheets.html'
     default_label = 'דו"ח חיתוך לוחות'
 

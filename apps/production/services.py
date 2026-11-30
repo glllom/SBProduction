@@ -44,7 +44,7 @@ from apps.production.engine import (  # noqa: F401 — реэкспорт для
 from .models import OrderStationNote
 from .tracking_services import StationTrackingService
 
-DEFAULT_REPORT_TEMPLATE = 'production/reports/alum_frames_report.html'
+DEFAULT_REPORT_TEMPLATE = 'production/reports/base_report.html'
 
 
 def get_qr_base64(data: str) -> str:
