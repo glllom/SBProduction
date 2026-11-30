@@ -162,7 +162,6 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
 class PressStationReport(BaseStationReport):
     """Книжный печатный отчёт участка пресса с SVG-пиктограммами."""
 
-    template_name = 'production/reports/report_press.html'
     include_template = 'production/includes/report_press.html'
     is_portrait = True
     default_label = 'דו"ח פרס'

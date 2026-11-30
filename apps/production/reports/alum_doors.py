@@ -12,7 +12,6 @@ from .registry import BaseStationReport, ReportContext, register_report
 class AlumDoorsStationReport(BaseStationReport):
     """Альбомный табличный отчёт дверных полотен с разметкой фурнитуры и кастомизаторов."""
 
-    template_name = 'production/reports/alum_doors_report.html'
     include_template = 'production/includes/report_alum_doors.html'
     default_label = 'דו"ח דלתות'
 

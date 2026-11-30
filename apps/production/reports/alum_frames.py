@@ -12,7 +12,6 @@ from .registry import BaseStationReport, ReportContext, register_report
 class AlumFramesStationReport(BaseStationReport):
     """Альбомный табличный отчёт алюминиевых коробок с группировкой фурнитуры."""
 
-    template_name = 'production/reports/alum_frames_report.html'
     include_template = 'production/includes/report_alum_frames.html'
     default_label = 'דו"ח משקופי אלומיניום'
 
