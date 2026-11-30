@@ -420,6 +420,8 @@ class OrderItemsGroupUpdateView(LoginRequiredMixin, OrderItemsGroupFormMixin, Up
 
         changed_fields = form.changed_data
         for field in changed_fields:
+            if not hasattr(old_instance, field):
+                continue
             old_val = getattr(old_instance, field)
             new_val = getattr(new_instance, field)
             OrderChangeLog.objects.create(
