@@ -11,11 +11,19 @@ from django.views.decorators.http import require_POST
 
 from apps.catalog.models import Customizer
 from apps.engineering.models import (
+    BOM,
     CustomizerPuzzleMapping,
     PuzzleBlockPrototype,
     PuzzlePreset,
 )
 from apps.engineering.svg_patterns import get_all_svg_patterns
+
+BOM_PRESET_SLOTS = (
+    ('panel_frame_preset_id', 'panel_frame', 'מסגרת עץ'),
+    ('filling_preset_id', 'filling', 'מילוי'),
+    ('base_preset_id', 'base', 'בסיס'),
+    ('covering_preset_id', 'covering', 'כיסוי'),
+)
 
 
 def _normalize_blocks_config(raw: Any) -> Dict[str, List[Dict[str, Any]]]:
@@ -37,7 +45,34 @@ def _normalize_blocks_config(raw: Any) -> Dict[str, List[Dict[str, Any]]]:
     return result
 
 
+def _collect_bom_usage_map(preset_id: int | None = None) -> Dict[int, List[Dict[str, str]]]:
+    """Собирает карту {preset_id: [{'slot_key', 'slot_label', 'product_name'}, ...]} по BOM моделей."""
+    qs = BOM.objects.select_related('product').values(
+        'product__name',
+        'panel_frame_preset_id',
+        'filling_preset_id',
+        'base_preset_id',
+        'covering_preset_id',
+    )
+    usage: Dict[int, List[Dict[str, str]]] = {}
+    for row in qs:
+        product_name = row.get('product__name') or ''
+        for field_id, slot_key, slot_label in BOM_PRESET_SLOTS:
+            pid = row.get(field_id)
+            if not pid:
+                continue
+            if preset_id is not None and pid != preset_id:
+                continue
+            usage.setdefault(pid, []).append({
+                'slot_key': slot_key,
+                'slot_label': slot_label,
+                'product_name': product_name,
+            })
+    return usage
+
+
 def _serialize_prototype(p: PuzzleBlockPrototype) -> Dict[str, Any]:
+    has_pattern = p.fill_type == PuzzleBlockPrototype.FillType.PATTERN and bool((p.pattern_svg or '').strip())
     return {
         'id': p.id,
         'code': p.code,
@@ -45,6 +80,8 @@ def _serialize_prototype(p: PuzzleBlockPrototype) -> Dict[str, Any]:
         'fill_type': p.fill_type,
         'fill_color': p.fill_color,
         'pattern_svg': p.pattern_svg or '',
+        'pattern_id': p.pattern_id if has_pattern else '',
+        'svg_content': p.svg_content if has_pattern else '',
         'border_color': p.border_color,
         'border_width': p.border_width,
         'border_dasharray': p.border_dasharray or '',
@@ -54,13 +91,36 @@ def _serialize_prototype(p: PuzzleBlockPrototype) -> Dict[str, Any]:
     }
 
 
-def _serialize_preset(preset: PuzzlePreset, customizer_ids: List[int]) -> Dict[str, Any]:
+def _serialize_preset(
+        preset: PuzzlePreset,
+        customizer_ids: List[int],
+        bom_usages: List[Dict[str, str]] | None = None,
+) -> Dict[str, Any]:
+    usages = bom_usages or []
+    seen_slots = {}
+    for u in usages:
+        seen_slots[u['slot_key']] = u['slot_label']
+
+    has_bom = bool(usages)
+    has_cmz = bool(customizer_ids)
+    if has_bom and has_cmz:
+        usage_kind = 'both'
+    elif has_bom:
+        usage_kind = 'bom'
+    elif has_cmz:
+        usage_kind = 'customizer'
+    else:
+        usage_kind = 'unlinked'
+
     return {
         'id': preset.id,
         'name': preset.name,
         'description': preset.description or '',
         'blocks_config': _normalize_blocks_config(preset.blocks_config),
         'customizer_ids': customizer_ids,
+        'bom_usages': usages,
+        'bom_slots': [{'key': k, 'label': v} for k, v in seen_slots.items()],
+        'usage_kind': usage_kind,
     }
 
 
@@ -143,8 +203,14 @@ def puzzle_studio_view(request):
     for m in CustomizerPuzzleMapping.objects.filter(preset__isnull=False).values('preset_id', 'customizer_id'):
         mappings_by_preset.setdefault(m['preset_id'], []).append(m['customizer_id'])
 
+    bom_usage_map = _collect_bom_usage_map()
+
     presets = [
-        _serialize_preset(pr, mappings_by_preset.get(pr.id, []))
+        _serialize_preset(
+            pr,
+            mappings_by_preset.get(pr.id, []),
+            bom_usage_map.get(pr.id, []),
+        )
         for pr in PuzzlePreset.objects.all().order_by('name')
     ]
     customizers = [
@@ -161,12 +227,16 @@ def puzzle_studio_view(request):
     bootstrap = {
         'initial_preset_id': initial_preset_id_int,
         'patterns': [
-            {'name': p.name, 'title': p.title}
+            {'name': p.pattern_id, 'title': p.name}
             for p in patterns
         ],
         'prototypes': [_serialize_prototype(p) for p in prototypes],
         'presets': presets,
         'customizers': customizers,
+        'bom_slots_meta': [
+            {'key': slot_key, 'label': slot_label}
+            for _, slot_key, slot_label in BOM_PRESET_SLOTS
+        ],
     }
 
     return render(
@@ -223,11 +293,9 @@ def puzzle_preset_save_api(request):
 
         if isinstance(customizer_ids_raw, list):
             target_ids = {int(cid) for cid in customizer_ids_raw if str(cid).isdigit()}
-            # Отвязываем те, что сняли с этого пресета
             CustomizerPuzzleMapping.objects.filter(preset=preset).exclude(
                 customizer_id__in=target_ids
             ).update(preset=None)
-            # Привязываем выбранные
             for cid in target_ids:
                 CustomizerPuzzleMapping.objects.update_or_create(
                     customizer_id=cid,
@@ -237,9 +305,10 @@ def puzzle_preset_save_api(request):
     linked_ids = list(
         CustomizerPuzzleMapping.objects.filter(preset=preset).values_list('customizer_id', flat=True)
     )
+    bom_usages = _collect_bom_usage_map(preset_id=preset.id).get(preset.id, [])
     return JsonResponse({
         'ok': True,
-        'preset': _serialize_preset(preset, linked_ids),
+        'preset': _serialize_preset(preset, linked_ids, bom_usages),
     })
 
 

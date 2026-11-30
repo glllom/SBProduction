@@ -15,6 +15,46 @@
         </defs>
     </svg>
     <style>
+
+        .ps-proto-list-wrap {
+            background: #f2f6f5;
+        }
+
+        .ps-proto-item {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            padding: 0.42rem 0.55rem;
+            border: 1px solid #d4dfdd;
+            border-radius: 0.5rem;
+            background: #ffffff;
+            cursor: pointer;
+            transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+        }
+
+        .ps-proto-item:hover {
+            border-color: var(--sb-primary, #157485);
+            background: #eef6f7;
+            box-shadow: 0 2px 6px rgba(21, 116, 133, 0.14);
+        }
+
+        .ps-proto-item.active {
+            border-color: var(--sb-primary, #157485);
+            background: color-mix(in srgb, var(--sb-primary, #157485) 14%, #ffffff);
+            box-shadow: inset 0 0 0 1px var(--sb-primary, #157485);
+        }
+
+        .ps-canvas-stage {
+            background: #f8faf9;
+            border: 1px solid var(--sb-border, #dee2e6);
+            border-radius: 0.65rem;
+            padding: 0.9rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            align-items: center;
+        }
+
         .ps-layout {
             display: grid;
             grid-template-columns: 270px minmax(0, 1fr) 310px;
@@ -24,7 +64,7 @@
 
         @media (max-width: 1360px) {
             .ps-layout {
-                grid-template-columns: 240px minmax(0, 1fr) 280px;
+                grid-template-columns: 245px minmax(0, 1fr) 285px;
             }
         }
 
@@ -35,52 +75,80 @@
         }
 
         .ps-panel-scroll {
-            max-height: 330px;
+            max-height: 310px;
             overflow-y: auto;
         }
 
-        .ps-proto-item {
-            display: flex;
+        .ps-layers-scroll {
+            max-height: 360px;
+            overflow-y: auto;
+        }
+
+        .ps-doc-pill {
+            display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
-            padding: 0.35rem 0.5rem;
+            gap: 0.45rem;
+            padding: 0.3rem 0.65rem;
             border: 1px solid var(--sb-border, #dee2e6);
             border-radius: 0.5rem;
-            background: #fff;
+            background: #f8faf9;
             cursor: pointer;
+            max-width: 100%;
             transition: border-color 0.15s, background-color 0.15s;
         }
 
-        .ps-proto-item:hover {
-            background: #f4f8f7;
-        }
-
-        .ps-proto-item.active {
+        .ps-doc-pill:hover {
             border-color: var(--sb-primary, #157485);
-            background: color-mix(in srgb, var(--sb-primary, #157485) 10%, #ffffff);
-            box-shadow: inset 0 0 0 1px var(--sb-primary, #157485);
+            background: #f0f6f5;
         }
 
-        .ps-layer-item {
+
+        .ps-layer-group-hdr {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 0.4rem;
-            padding: 0.3rem 0.5rem;
-            border: 1px solid transparent;
-            border-radius: 0.45rem;
+            padding: 0.25rem 0.45rem;
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: #526360;
+            background: #f3f6f5;
+            border-radius: 0.35rem;
             cursor: pointer;
-            font-size: 0.82rem;
+            user-select: none;
         }
 
-        .ps-layer-item:hover {
-            background: #f4f8f7;
+        .ps-layer-group-hdr.active-group {
+            color: var(--sb-primary, #157485);
+            background: color-mix(in srgb, var(--sb-primary, #157485) 10%, #ffffff);
         }
 
-        .ps-layer-item.active {
-            background: color-mix(in srgb, var(--sb-primary, #157485) 12%, #ffffff);
-            border-color: var(--sb-primary, #157485);
+
+        .ps-side-tabs {
+            display: flex;
+            gap: 0.25rem;
+        }
+
+        .ps-side-tab-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            border-radius: 0.4rem;
+            padding: 0.22rem 0.55rem;
+            font-size: 0.78rem;
             font-weight: 600;
+            color: #64748b;
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s;
+        }
+
+        .ps-side-tab-btn:hover {
+            background: #eef3f2;
+            color: #1e293b;
+        }
+
+        .ps-side-tab-btn.active {
+            background: color-mix(in srgb, var(--sb-primary, #157485) 13%, #ffffff);
+            border-color: color-mix(in srgb, var(--sb-primary, #157485) 35%, transparent);
+            color: var(--sb-primary, #157485);
         }
 
         .ps-canvas-stage {
@@ -116,30 +184,6 @@
             border-color: var(--sb-primary, #157485);
         }
 
-        .ps-svg-box.mode-draw {
-            cursor: crosshair;
-        }
-
-        .ps-svg-block {
-            cursor: move;
-        }
-
-        .ps-svg-box.mode-draw .ps-svg-block {
-            cursor: crosshair;
-        }
-
-        .ps-handle {
-            fill: #ffffff;
-            stroke: #157485;
-            stroke-width: 1.2;
-        }
-
-        .ps-text-handle {
-            fill: #6b649e;
-            stroke: #ffffff;
-            stroke-width: 1;
-            cursor: grab;
-        }
 
         .ps-fx-badge {
             font-size: 0.7rem;
@@ -159,9 +203,120 @@
         }
 
         .ps-overlay-list {
-            max-height: 220px;
+            max-height: 230px;
             overflow-y: auto;
-            min-width: 240px;
+        }
+
+        .ps-params-table th {
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #64748b;
+            background: #f8faf9;
+            padding: 0.3rem 0.5rem;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .ps-params-table td {
+            padding: 0.26rem 0.5rem;
+            vertical-align: middle;
+            font-size: 0.8rem;
+        }
+
+
+        .ps-cmz-checklist {
+            max-height: 210px;
+            overflow-y: auto;
+            border: 1px solid var(--sb-border, #dee2e6);
+            border-radius: 0.45rem;
+            padding: 0.35rem;
+            background: #fff;
+        }
+
+        .ps-menubar-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            border-radius: 0.4rem;
+            padding: 0.28rem 0.6rem;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: #334155;
+            transition: background-color 0.15s, color 0.15s;
+        }
+
+        .ps-menubar-btn:hover {
+            background: #eef3f2;
+            color: var(--sb-primary, #157485);
+        }
+
+        .ps-menu-dropdown {
+            min-width: 230px;
+            padding: 0.35rem;
+            font-size: 0.84rem;
+        }
+
+        .ps-menu-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1.25rem;
+            border-radius: 0.35rem;
+            padding: 0.35rem 0.55rem;
+        }
+
+        .ps-menu-shortcut {
+            font-size: 0.72rem;
+            font-family: monospace;
+            color: #94a3b8;
+        }
+
+
+        .ps-layout {
+            display: grid;
+            grid-template-columns: 330px minmax(0, 1fr);
+            gap: 1rem;
+            align-items: start;
+        }
+
+        @media (max-width: 1360px) {
+            .ps-layout {
+                grid-template-columns: 300px minmax(0, 1fr);
+            }
+        }
+
+        @media (max-width: 1024px) {
+            .ps-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .ps-layers-scroll,
+        .ps-props-scroll {
+            max-height: 520px;
+            overflow-y: auto;
+        }
+
+        .ps-params-table {
+            table-layout: fixed;
+        }
+
+        .ps-params-table th {
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: #475569;
+            background: #f8faf9;
+            padding: 0.25rem 0.35rem;
+            text-align: center;
+            vertical-align: middle;
+        }
+
+        .ps-params-table td {
+            padding: 0.25rem 0.35rem;
+            vertical-align: middle;
+        }
+
+        .ps-params-table input {
+            text-align: center;
+            padding-inline: 0.25rem;
         }
     </style>
     <div id="puzzle-studio-root"
@@ -169,162 +324,585 @@
          data-delete-preset-url-template="{% url 'production:puzzle-preset-delete' 999999 %}"
          data-save-proto-url="{% url 'production:puzzle-prototype-save' %}">
         {% csrf_token %}
-        {# Верхняя панель управления #}
+        {# Верхняя десктопная строка меню: File / Edit / Settings + активный документ + שכבת רקע #}
         <div class="card mb-3">
             <div class="card-body py-2 px-3">
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="sb-stat-icon sb-accent">
+                    {# Классическое меню: File / Edit / Settings #}
+                    <div class="d-flex align-items-center gap-1">
+                        <span class="sb-stat-icon sb-accent me-1">
                             <i class="bi bi-grid-1x2"></i>
                         </span>
-                        <select id="ps-preset-select"
-                                class="form-select form-select-sm"
-                                style="min-width: 210px;
-                                       max-width: 280px"></select>
-                        <button type="button"
-                                id="ps-btn-new"
-                                class="btn btn-sm btn-outline-primary"
-                                title="פריסט חדש">
-                            <i class="bi bi-plus-lg"></i> חדש
-                        </button>
-                        <button type="button"
-                                id="ps-btn-duplicate"
-                                class="btn btn-sm btn-outline-secondary"
-                                title="שכפל פריסט">
-                            <i class="bi bi-copy"></i> שכפל
-                        </button>
-                        <button type="button"
-                                id="ps-btn-delete-preset"
-                                class="btn btn-sm btn-outline-danger"
-                                title="מחק פריסט">
-                            <i class="bi bi-trash"></i>
-                        </button>
+                        {# File (קובץ) #}
+                        <div class="dropdown">
+                            <button type="button"
+                                    class="ps-menubar-btn dropdown-toggle"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false">קובץ</button>
+                            <div class="dropdown-menu ps-menu-dropdown shadow-sm">
+                                <button type="button" id="ps-btn-new" class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-file-earmark-plus me-2 text-secondary"></i>חדש</span>
+                                </button>
+                                <button type="button" id="ps-btn-open" class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-folder2-open me-2 text-primary"></i>פתח...</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Ctrl+O</span>
+                                </button>
+                                <hr class="dropdown-divider my-1">
+                                <button type="button"
+                                        id="ps-btn-save"
+                                        class="dropdown-item ps-menu-item fw-semibold">
+                                    <span><i class="bi bi-floppy me-2 text-primary"></i>שמור</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Ctrl+S</span>
+                                </button>
+                                <button type="button" id="ps-btn-save-as" class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-files me-2 text-secondary"></i>שמור בשם...</span>
+                                </button>
+                                <button type="button"
+                                        id="ps-btn-preset-props"
+                                        class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-sliders me-2 text-secondary"></i>מאפיינים ושיוכים...</span>
+                                </button>
+                                <hr class="dropdown-divider my-1">
+                                <button type="button"
+                                        id="ps-btn-delete-preset"
+                                        class="dropdown-item ps-menu-item text-danger"
+                                        disabled>
+                                    <span><i class="bi bi-trash me-2"></i>מחק פריסט</span>
+                                </button>
+                            </div>
+                        </div>
+                        {# Edit (עריכה) #}
+                        <div class="dropdown">
+                            <button type="button"
+                                    class="ps-menubar-btn dropdown-toggle"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false">עריכה</button>
+                            <div class="dropdown-menu ps-menu-dropdown shadow-sm">
+                                <button type="button"
+                                        id="ps-btn-undo"
+                                        class="dropdown-item ps-menu-item"
+                                        disabled>
+                                    <span><i class="bi bi-arrow-counterclockwise me-2 text-secondary"></i>בטל</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Ctrl+Z</span>
+                                </button>
+                                <hr class="dropdown-divider my-1">
+                                <button type="button"
+                                        id="ps-menu-dup-block"
+                                        class="dropdown-item ps-menu-item"
+                                        disabled>
+                                    <span><i class="bi bi-copy me-2 text-secondary"></i>שכפל בלוק</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Ctrl+D</span>
+                                </button>
+                                <button type="button"
+                                        id="ps-menu-del-block"
+                                        class="dropdown-item ps-menu-item text-danger"
+                                        disabled>
+                                    <span><i class="bi bi-trash me-2"></i>מחק בלוק</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Del</span>
+                                </button>
+                                <hr class="dropdown-divider my-1">
+                                <button type="button"
+                                        id="ps-menu-cancel-tool"
+                                        class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-cursor me-2 text-secondary"></i>נקה בחירה / צא מציור</span>
+                                    <span class="ps-menu-shortcut" dir="ltr">Esc</span>
+                                </button>
+                            </div>
+                        </div>
+                        {# Settings (הגדרות) #}
+                        <div class="dropdown">
+                            <button type="button"
+                                    class="ps-menubar-btn dropdown-toggle"
+                                    data-bs-toggle="dropdown"
+                                    data-bs-auto-close="outside"
+                                    aria-expanded="false">הגדרות</button>
+                            <div class="dropdown-menu ps-menu-dropdown shadow-sm">
+                                <div class="dropdown-header py-1 px-2 small text-muted">
+                                    הצמדה לרשת (<span id="ps-settings-snap-label">2</span>)
+                                </div>
+                                <button type="button" class="dropdown-item ps-menu-item" data-grid-snap="1">
+                                    <span>רשת: 1</span>
+                                    <i class="bi bi-check2 text-primary d-none" data-snap-check="1"></i>
+                                </button>
+                                <button type="button" class="dropdown-item ps-menu-item" data-grid-snap="2">
+                                    <span>רשת: 2 (ברירת מחדל)</span>
+                                    <i class="bi bi-check2 text-primary" data-snap-check="2"></i>
+                                </button>
+                                <button type="button" class="dropdown-item ps-menu-item" data-grid-snap="4">
+                                    <span>רשת: 4</span>
+                                    <i class="bi bi-check2 text-primary d-none" data-snap-check="4"></i>
+                                </button>
+                                <button type="button" class="dropdown-item ps-menu-item" data-grid-snap="0">
+                                    <span>חופשי (ללא הצמדה)</span>
+                                    <i class="bi bi-check2 text-primary d-none" data-snap-check="0"></i>
+                                </button>
+                                <hr class="dropdown-divider my-1">
+                                <button type="button"
+                                        id="ps-menu-new-proto"
+                                        class="dropdown-item ps-menu-item">
+                                    <span><i class="bi bi-palette me-2 text-primary"></i>חומר (אב טיפוס) חדש...</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
+                    {# Активный документ #}
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        {# Выбор фоновых пресетов (подложки) #}
-                        <div class="dropdown">
-                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
-                                    type="button"
-                                    data-bs-toggle="dropdown"
-                                    data-bs-auto-close="outside">
-                                <i class="bi bi-layers me-1"></i>שכבת רקע (<span id="ps-overlay-count">0</span>)
-                            </button>
-                            <div class="dropdown-menu p-2 ps-overlay-list" id="ps-overlay-menu"></div>
-                        </div>
-                        {# Привязка к кастомизаторам #}
-                        <div class="dropdown">
-                            <button class="btn btn-sm btn-outline-accent dropdown-toggle"
-                                    type="button"
-                                    data-bs-toggle="dropdown"
-                                    data-bs-auto-close="outside">
-                                <i class="bi bi-link-45deg me-1"></i>קסטומייזרים (<span id="ps-customizer-count">0</span>)
-                            </button>
-                            <div class="dropdown-menu p-2 ps-overlay-list" id="ps-customizer-menu"></div>
-                        </div>
-                        <div class="btn-group btn-group-sm" role="group">
-                            <button type="button"
-                                    id="ps-tool-select"
-                                    class="btn btn-primary"
-                                    title="בחירה והזזה (V)">
-                                <i class="bi bi-cursor"></i> בחירה
-                            </button>
-                            <button type="button"
-                                    id="ps-tool-draw"
-                                    class="btn btn-outline-primary"
-                                    title="ציור מלבן (R)">
-                                <i class="bi bi-bounding-box"></i> ציור
-                            </button>
-                        </div>
-                        <select id="ps-grid-snap"
-                                class="form-select form-select-sm"
-                                style="width: auto"
-                                title="הצמדה לרשת">
-                            <option value="1">רשת: 1</option>
-                            <option value="2" selected>רשת: 2</option>
-                            <option value="4">רשת: 4</option>
-                            <option value="0">חופשי</option>
-                        </select>
                         <button type="button"
-                                id="ps-btn-undo"
-                                class="btn btn-sm btn-outline-secondary"
-                                title="בטל (Ctrl+Z)"
-                                disabled>
-                            <i class="bi bi-arrow-counterclockwise"></i>
+                                id="ps-doc-title-btn"
+                                class="ps-doc-pill text-reset"
+                                title="לחץ לעריכת שם, תיאור ושיוך קסטומייזרים">
+                            <i class="bi bi-file-earmark-richtext text-primary"></i>
+                            <span id="ps-doc-title" class="fw-bold small">פריסט חדש (ללא שם)</span>
+                            <span id="ps-dirty-dot"
+                                  class="badge rounded-pill bg-warning text-dark d-none"
+                                  title="יש שינויים שלא נשמרו">●</span>
+                            <span id="ps-doc-badges" class="d-inline-flex align-items-center gap-1"></span>
+                            <i class="bi bi-sliders text-muted small ms-1"></i>
                         </button>
-                        <button type="button"
-                                id="ps-btn-save"
-                                class="btn btn-sm btn-primary fw-semibold px-3">
-                            <i class="bi bi-check2-circle me-1"></i>שמור פריסט
-                            <span id="ps-dirty-dot" class="badge bg-warning text-dark ms-1 d-none">*</span>
-                        </button>
-                    </div>
-                </div>
-                {# Строка имени и описания пресета #}
-                <div class="row g-2 mt-2 pt-2 border-top align-items-center">
-                    <div class="col-12 col-md-4">
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text fw-semibold">שם פריסט</span>
-                            <input type="text"
-                                   id="ps-preset-name"
-                                   class="form-control"
-                                   placeholder="לדוגמה: חיזוק מנעול / חלון">
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-5">
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text">תיאור</span>
-                            <input type="text"
-                                   id="ps-preset-desc"
-                                   class="form-control"
-                                   placeholder="הערה קצרה (אופציונלי)">
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-3 text-md-start">
                         <span id="ps-status-msg" class="small text-muted"></span>
+                    </div>
+                    {# Фоновый слой (שכבת רקע) #}
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
+                                type="button"
+                                data-bs-toggle="dropdown"
+                                data-bs-auto-close="outside"
+                                title="הצג פריסטים אחרים כשכבת ייחוס שקופה ברקע">
+                            <i class="bi bi-layers me-1"></i>שכבת רקע (<span id="ps-overlay-count">0</span>)
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end p-2 shadow-sm"
+                             style="min-width: 260px">
+                            <input type="search"
+                                   id="ps-overlay-search"
+                                   class="form-control form-control-sm mb-2"
+                                   placeholder="חיפוש פריסט לרקע...">
+                            <div class="ps-overlay-list" id="ps-overlay-menu"></div>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
-        {# Рабочая область (3 колонки) #}
+        {# Рабочая область (2 колонки: материалы + 3 вкладки | параметры 7x2 + увеличенные холсты) #}
         <div class="ps-layout">
-            {# 1. Палитра материалов + слои #}
+            {# 1. Панель материалов + панель с 3 вкладками: מאפיינים (по умолчанию) | שכבות | JSON #}
             <div class="d-flex flex-column gap-3">
                 <div class="card">
                     <div class="card-header py-2 d-flex align-items-center justify-content-between">
-                        <span class="fw-bold small"><i class="bi bi-palette me-1 text-primary"></i>חומרים (אבות טיפוס)</span>
+                        <span class="fw-bold small">
+                            <i class="bi bi-palette me-1 text-primary"></i>חומרים (אבות טיפוס)
+                            <span class="badge text-bg-light border ms-1" id="ps-proto-count">0</span>
+                        </span>
                         <button type="button"
                                 id="ps-btn-new-proto"
                                 class="btn btn-sm btn-outline-primary py-0 px-2">
                             <i class="bi bi-plus-lg"></i> חדש
                         </button>
                     </div>
-                    <div class="card-body p-2 ps-panel-scroll d-flex flex-column gap-1"
+                    <div class="p-2 border-bottom bg-light">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white px-2">
+                                <i class="bi bi-search text-muted"></i>
+                            </span>
+                            <input type="search"
+                                   id="ps-proto-search"
+                                   class="form-control"
+                                   placeholder="חיפוש חומר לפי שם או קוד...">
+                        </div>
+                    </div>
+                    <div class="card-body p-2 ps-panel-scroll ps-proto-list-wrap d-flex flex-column gap-2"
                          id="ps-proto-list"></div>
                 </div>
+                {# Карточка с 3 вкладками #}
                 <div class="card">
-                    <div class="card-header py-2 d-flex align-items-center justify-content-between">
-                        <span class="fw-bold small"><i class="bi bi-stack me-1 text-primary"></i>שכבות (<span id="ps-active-view-label">פנים — Face</span>)</span>
-                        <span class="badge text-bg-light border" id="ps-layers-count">0</span>
+                    <div class="card-header py-1 px-2 d-flex align-items-center justify-content-between gap-1">
+                        <div class="ps-side-tabs" role="tablist">
+                            <button type="button"
+                                    id="ps-tab-btn-props"
+                                    class="ps-side-tab-btn active"
+                                    data-side-tab="props"
+                                    role="tab"
+                                    aria-selected="true">
+                                <i class="bi bi-sliders2 me-1"></i>מאפיינים
+                            </button>
+                            <button type="button"
+                                    id="ps-tab-btn-layers"
+                                    class="ps-side-tab-btn"
+                                    data-side-tab="layers"
+                                    role="tab"
+                                    aria-selected="false">
+                                <i class="bi bi-stack me-1"></i>שכבות
+                                <span class="badge text-bg-light border ms-1" id="ps-layers-total-count">0</span>
+                            </button>
+                            <button type="button"
+                                    id="ps-tab-btn-json"
+                                    class="ps-side-tab-btn"
+                                    data-side-tab="json"
+                                    role="tab"
+                                    aria-selected="false">
+                                <i class="bi bi-braces me-1"></i>JSON
+                            </button>
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <div id="ps-block-actions" class="d-none d-flex gap-1">
+                                <button type="button"
+                                        id="ps-btn-dup-block"
+                                        class="btn btn-sm btn-outline-secondary py-0 px-1"
+                                        title="שכפל בלוק (Ctrl+D)">
+                                    <i class="bi bi-copy"></i>
+                                </button>
+                                <button type="button"
+                                        id="ps-btn-del-block"
+                                        class="btn btn-sm btn-outline-danger py-0 px-1"
+                                        title="מחק בלוק (Del)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                            <button type="button"
+                                    id="ps-btn-copy-json"
+                                    class="btn btn-sm btn-link text-secondary p-0 px-1 d-none"
+                                    title="העתק JSON">
+                                <i class="bi bi-clipboard"></i>
+                            </button>
+                        </div>
                     </div>
-                    <div class="card-body p-2 ps-panel-scroll d-flex flex-column gap-1"
-                         id="ps-layers-list"></div>
+                    <div class="card-body p-2">
+                        {# Вкладка 1 (по умолчанию): Свойства выделенного блока #}
+                        <div id="ps-tab-pane-props" class="ps-props-scroll p-1">
+                            <div id="ps-inspector-empty" class="text-center text-muted py-4 small">
+                                <i class="bi bi-cursor-fill fs-4 d-block mb-2 opacity-50"></i>
+                                בחר בלוק על הקנבס, בחר חומר למעלה כדי לצייר, או פתח פריסט קיים מתפריט
+                                <strong>קובץ</strong>.
+                                <hr>
+                                <div class="text-end" style="font-size: 0.78rem;">
+                                    <div><strong>קיצורים:</strong></div>
+                                    <div>• <code>Ctrl+O</code> פתיחה · <code>Ctrl+S</code> שמירה</div>
+                                    <div>• <code>Esc</code> יציאה מציור / ביטול בחירה</div>
+                                    <div>• חצים: הזזה (<code>Shift</code> ×5)</div>
+                                    <div>• <code>Ctrl+D</code> שכפול · <code>Del</code> מחיקה</div>
+                                    <div>• <code>Ctrl+Z</code> ביטול</div>
+                                </div>
+                            </div>
+                            <div id="ps-inspector-form" class="d-none d-flex flex-column gap-2">
+                                <div>
+                                    <label class="form-label small fw-semibold mb-1">חומר (אב טיפוס)</label>
+                                    <div class="input-group input-group-sm">
+                                        <select id="ps-f-component" class="form-select"></select>
+                                        <button type="button"
+                                                id="ps-btn-edit-selected-proto"
+                                                class="btn btn-outline-secondary"
+                                                title="ערוך אב טיפוס">
+                                            <i class="bi bi-pencil"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="row g-2" dir="ltr">
+                                    <div class="col-6">
+                                        <label class="form-label small mb-0 d-flex justify-content-between">
+                                            <span>X</span><span class="ps-fx-badge d-none" data-fx-for="x">fx</span>
+                                        </label>
+                                        <input type="text"
+                                               id="ps-f-x"
+                                               data-formula-field="x"
+                                               class="form-control form-control-sm font-monospace">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small mb-0 d-flex justify-content-between">
+                                            <span>Y</span><span class="ps-fx-badge d-none" data-fx-for="y">fx</span>
+                                        </label>
+                                        <input type="text"
+                                               id="ps-f-y"
+                                               data-formula-field="y"
+                                               class="form-control form-control-sm font-monospace">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small mb-0 d-flex justify-content-between">
+                                            <span>W (רוחב)</span><span class="ps-fx-badge d-none" data-fx-for="w">fx</span>
+                                        </label>
+                                        <input type="text"
+                                               id="ps-f-w"
+                                               data-formula-field="w"
+                                               class="form-control form-control-sm font-monospace">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small mb-0 d-flex justify-content-between">
+                                            <span>H (גובה)</span><span class="ps-fx-badge d-none" data-fx-for="h">fx</span>
+                                        </label>
+                                        <input type="text"
+                                               id="ps-f-h"
+                                               data-formula-field="h"
+                                               class="form-control form-control-sm font-monospace">
+                                    </div>
+                                </div>
+                                {# Быстрая вставка переменных формулы #}
+                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                    <span class="small text-muted" style="font-size: 0.72rem;">הוסף לנוסחה:</span>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary ps-pill-btn"
+                                            data-insert-var="p1">p1</button>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary ps-pill-btn"
+                                            data-insert-var="p2">p2</button>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary ps-pill-btn"
+                                            data-insert-var="p3">p3</button>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary ps-pill-btn"
+                                            data-insert-var="W">W</button>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary ps-pill-btn"
+                                            data-insert-var="H">H</button>
+                                </div>
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-6">
+                                        <label class="form-label small mb-1">סדר שכבה (order)</label>
+                                        <input type="number" id="ps-f-order" class="form-control form-control-sm">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small mb-1">גודל גופן</label>
+                                        <input type="number"
+                                               id="ps-f-font-size"
+                                               class="form-control form-control-sm"
+                                               placeholder="ברירת מחדל">
+                                    </div>
+                                </div>
+                                <hr class="my-1">
+                                <div>
+                                    <label class="form-label small fw-semibold mb-1">טקסט על הבלוק (אופציונלי)</label>
+                                    <input type="text"
+                                           id="ps-f-text"
+                                           class="form-control form-control-sm"
+                                           placeholder="לדוגמה: MDF 6 או {p1} ס&quot;מ">
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        <button type="button"
+                                                class="btn btn-outline-secondary ps-pill-btn"
+                                                data-insert-text="{p1}">{p1}</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary ps-pill-btn"
+                                                data-insert-text="{p2}">{p2}</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary ps-pill-btn"
+                                                data-insert-text="{p3}">{p3}</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary ps-pill-btn"
+                                                data-insert-text="{W}">{W}</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary ps-pill-btn"
+                                                data-insert-text="{H}">{H}</button>
+                                    </div>
+                                </div>
+                                <div class="row g-2 align-items-end" dir="ltr">
+                                    <div class="col-5">
+                                        <label class="form-label small mb-0">text_x</label>
+                                        <input type="text"
+                                               id="ps-f-text-x"
+                                               data-formula-field="text_x"
+                                               class="form-control form-control-sm font-monospace"
+                                               placeholder="auto">
+                                    </div>
+                                    <div class="col-5">
+                                        <label class="form-label small mb-0">text_y</label>
+                                        <input type="text"
+                                               id="ps-f-text-y"
+                                               data-formula-field="text_y"
+                                               class="form-control form-control-sm font-monospace"
+                                               placeholder="auto">
+                                    </div>
+                                    <div class="col-2 d-grid">
+                                        <button type="button"
+                                                id="ps-btn-reset-text-pos"
+                                                class="btn btn-sm btn-outline-secondary px-1"
+                                                title="אפס למרכז הבלוק">
+                                            <i class="bi bi-bullseye"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                {# Необязательные переопределения стилей блока #}
+                                <details class="mt-1">
+                                    <summary class="small fw-semibold text-secondary" style="cursor: pointer;">
+                                        דריסת
+                                        עיצוב
+                                        מקומית
+                                        (אופציונלי)
+                                    </summary>
+                                    <div class="row g-2 mt-1">
+                                        <div class="col-6">
+                                            <label class="form-label small mb-0">צבע מילוי</label>
+                                            <input type="text"
+                                                   id="ps-f-fill-color"
+                                                   class="form-control form-control-sm font-monospace"
+                                                   placeholder="#fab005">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small mb-0">צבע טקסט</label>
+                                            <input type="text"
+                                                   id="ps-f-text-color"
+                                                   class="form-control form-control-sm font-monospace"
+                                                   placeholder="#000000">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small mb-0">צבע גבול</label>
+                                            <input type="text"
+                                                   id="ps-f-border-color"
+                                                   class="form-control form-control-sm font-monospace"
+                                                   placeholder="#000000">
+                                        </div>
+                                        <div class="col-3">
+                                            <label class="form-label small mb-0">גבול</label>
+                                            <input type="number"
+                                                   step="0.5"
+                                                   id="ps-f-border-width"
+                                                   class="form-control form-control-sm"
+                                                   placeholder="auto">
+                                        </div>
+                                        <div class="col-3">
+                                            <label class="form-label small mb-0">אטימות</label>
+                                            <input type="number"
+                                                   step="0.1"
+                                                   min="0"
+                                                   max="1"
+                                                   id="ps-f-opacity"
+                                                   class="form-control form-control-sm"
+                                                   placeholder="auto">
+                                        </div>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                        {# Вкладка 2: Состав — Слои Face + Sandwich #}
+                        <div id="ps-tab-pane-layers"
+                             class="ps-layers-scroll d-none d-flex flex-column gap-2">
+                            <div>
+                                <div id="ps-layers-face-hdr" class="ps-layer-group-hdr active-group mb-1">
+                                    <span><i class="bi bi-door-closed me-1"></i>פנים (Face)</span>
+                                    <span class="badge text-bg-light border" id="ps-layers-face-count">0</span>
+                                </div>
+                                <div id="ps-layers-face-list" class="d-flex flex-column gap-1"></div>
+                            </div>
+                            <div class="border-top pt-2">
+                                <div id="ps-layers-sandwich-hdr" class="ps-layer-group-hdr mb-1">
+                                    <span><i class="bi bi-layout-three-columns me-1"></i>חתך (Sandwich)</span>
+                                    <span class="badge text-bg-light border" id="ps-layers-sandwich-count">0</span>
+                                </div>
+                                <div id="ps-layers-sandwich-list" class="d-flex flex-column gap-1"></div>
+                            </div>
+                        </div>
+                        {# Вкладка 3: Сырой JSON #}
+                        <div id="ps-tab-pane-json" class="d-none">
+                            <pre id="ps-json-preview"
+                                 class="bg-light border rounded p-2 mb-0 small"
+                                 dir="ltr"
+                                 style="max-height: 500px;
+                                        overflow: auto;
+                                        font-size: 0.72rem"></pre>
+                        </div>
+                    </div>
                 </div>
             </div>
-            {# 2. Интерактивные SVG-холсты + тестовые параметры #}
+            {# 2. Компактная таблица параметров 7×2 сверху + увеличенные SVG-холсты #}
             <div class="d-flex flex-column gap-3">
+                {# Таблица параметров 7×2 (H, W, p1..p5) #}
+                <div class="card overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0 ps-params-table" dir="ltr">
+                            <thead>
+                                <tr>
+                                    <th class="font-monospace">H</th>
+                                    <th class="font-monospace">W</th>
+                                    <th class="font-monospace" id="ps-th-p1">p1</th>
+                                    <th class="font-monospace" id="ps-th-p2">p2</th>
+                                    <th class="font-monospace" id="ps-th-p3">p3</th>
+                                    <th class="font-monospace" id="ps-th-p4">p4</th>
+                                    <th class="font-monospace" id="ps-th-p5">p5</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-H"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="210">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-W"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="80">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-p1"
+                                               data-test-param="p1"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="20">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-p2"
+                                               data-test-param="p2"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="10">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-p3"
+                                               data-test-param="p3"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="10">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-p4"
+                                               data-test-param="p4"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="10">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               step="any"
+                                               id="ps-test-p5"
+                                               data-test-param="p5"
+                                               class="form-control form-control-sm py-0 font-monospace"
+                                               value="10">
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {# Холсты Face и Sandwich (+20%) #}
                 <div class="card">
                     <div class="card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div class="small fw-bold">
-                            <i class="bi bi-easel me-1 text-primary"></i>
-                            אזור ציור — לחץ וגרור ליצירה או הזזה
+                        <div class="d-flex align-items-center gap-2 small fw-bold">
+                            <span>
+                                <i class="bi bi-easel me-1 text-primary"></i>
+                                אזור ציור — בחר חומר לציור או לחץ על בלוק לעריכה
+                            </span>
+                            <span id="ps-draw-mode-badge"
+                                  class="badge text-bg-primary d-none d-inline-flex align-items-center gap-1 fw-normal">
+                                <i class="bi bi-bounding-box"></i>
+                                <span id="ps-draw-mode-label"></span>
+                                <button type="button"
+                                        id="ps-btn-exit-draw"
+                                        class="btn-close btn-close-white ms-1"
+                                        style="font-size: 0.55rem"
+                                        aria-label="ביטול מצב ציור"
+                                        title="צא ממצב ציור (Esc)"></button>
+                            </span>
                         </div>
                         <div class="small text-muted font-monospace"
                              dir="ltr"
                              id="ps-cursor-coords">X: — , Y: —</div>
                     </div>
                     <div class="card-body p-2">
-                        <div class="ps-canvas-stage" dir="ltr">
-                            {# Face Canvas: viewBox 0 0 100 200 #}
+                        <div class="ps-canvas-stage" dir="rtl">
+                            {# Face Canvas (+20%): 276 × 552 #}
                             <div class="ps-canvas-wrap">
                                 <div class="d-flex align-items-center justify-content-between w-100 small">
                                     <span class="fw-semibold text-secondary">Face (0..100 × 0..200)</span>
@@ -333,15 +911,13 @@
                                 <svg id="ps-svg-face"
                                      class="ps-svg-box active-view"
                                      viewBox="0 0 100 200"
-                                     width="230"
-                                     height="460"
+                                     width="276"
+                                     height="552"
                                      data-view="face">
                                 </svg>
                             </div>
-                            {# Sandwich Canvas: viewBox 0 0 450 80 #}
-                            <div class="ps-canvas-wrap flex-grow-1"
-                                 style="min-width: 340px;
-                                        max-width: 620px">
+                            {# Sandwich Canvas (+20%): min 410px, max 750px #}
+                            <div class="ps-canvas-wrap w-100" style="max-width: 750px">
                                 <div class="d-flex align-items-center justify-content-between w-100 small">
                                     <span class="fw-semibold text-secondary">Sandwich (0..450 × 0..80)</span>
                                     <span class="text-muted" style="font-size: 0.72rem;">כותרות: 0..68 | חתך: 68..398</span>
@@ -354,270 +930,167 @@
                                             aspect-ratio: 450 / 80"
                                      data-view="sandwich">
                                 </svg>
-                                {# Панель тестирования параметров формул #}
-                                <div class="w-100 mt-3 p-2 rounded border bg-white" dir="rtl">
-                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                                        <span class="small fw-bold text-secondary">
-                                            <i class="bi bi-sliders me-1"></i>בדיקת פרמטרים ונוסחאות (תצוגה חיה)
-                                        </span>
-                                        <div class="d-flex align-items-center gap-2 small">
-                                            <label class="text-muted">W:</label>
-                                            <input type="number"
-                                                   id="ps-test-W"
-                                                   class="form-control form-control-sm"
-                                                   value="80"
-                                                   style="width: 66px">
-                                            <label class="text-muted">H:</label>
-                                            <input type="number"
-                                                   id="ps-test-H"
-                                                   class="form-control form-control-sm"
-                                                   value="210"
-                                                   style="width: 66px">
-                                        </div>
-                                    </div>
-                                    <div class="row g-2" id="ps-test-params-row"></div>
-                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
-            {# 3. Инспектор выделенного блока #}
-            <div class="card">
-                <div class="card-header py-2 d-flex align-items-center justify-content-between">
-                    <span class="fw-bold small"><i class="bi bi-sliders2 me-1 text-primary"></i>מאפייני בלוק</span>
-                    <div id="ps-block-actions" class="d-none d-flex gap-1">
-                        <button type="button"
-                                id="ps-btn-dup-block"
-                                class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                title="שכפל בלוק (Ctrl+D)">
-                            <i class="bi bi-copy"></i>
-                        </button>
-                        <button type="button"
-                                id="ps-btn-del-block"
-                                class="btn btn-sm btn-outline-danger py-0 px-2"
-                                title="מחק בלוק (Del)">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
-                </div>
-                <div class="card-body p-3">
-                    <div id="ps-inspector-empty" class="text-center text-muted py-4 small">
-                        <i class="bi bi-cursor-fill fs-4 d-block mb-2 opacity-50"></i>
-                        בחר בלוק על הקנבס או עבור למצב <strong>ציור</strong> וגרור מלבן חדש.
-                        <hr>
-                        <div class="text-end" style="font-size: 0.78rem;">
-                            <div><strong>קיצורים:</strong></div>
-                            <div>• <code>V</code> בחירה · <code>R</code> ציור</div>
-                            <div>• חצים: הזזה (<code>Shift</code> ×5)</div>
-                            <div>• <code>Ctrl+D</code> שכפול · <code>Del</code> מחיקה</div>
-                            <div>• <code>Ctrl+Z</code> ביטול · <code>Ctrl+S</code> שמירה</div>
-                        </div>
-                    </div>
-                    <div id="ps-inspector-form" class="d-none d-flex flex-column gap-2">
-                        <div>
-                            <label class="form-label small fw-semibold mb-1">חומר (אב טיפוס)</label>
-                            <div class="input-group input-group-sm">
-                                <select id="ps-f-component" class="form-select"></select>
-                                <button type="button"
-                                        id="ps-btn-edit-selected-proto"
-                                        class="btn btn-outline-secondary"
-                                        title="ערוך אב טיפוס">
-                                    <i class="bi bi-pencil"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="row g-2" dir="ltr">
-                            <div class="col-6">
-                                <label class="form-label small mb-0 d-flex justify-content-between">
-                                    <span>X</span><span class="ps-fx-badge d-none" data-fx-for="x">fx</span>
-                                </label>
-                                <input type="text"
-                                       id="ps-f-x"
-                                       data-formula-field="x"
-                                       class="form-control form-control-sm font-monospace">
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small mb-0 d-flex justify-content-between">
-                                    <span>Y</span><span class="ps-fx-badge d-none" data-fx-for="y">fx</span>
-                                </label>
-                                <input type="text"
-                                       id="ps-f-y"
-                                       data-formula-field="y"
-                                       class="form-control form-control-sm font-monospace">
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small mb-0 d-flex justify-content-between">
-                                    <span>W (רוחב)</span><span class="ps-fx-badge d-none" data-fx-for="w">fx</span>
-                                </label>
-                                <input type="text"
-                                       id="ps-f-w"
-                                       data-formula-field="w"
-                                       class="form-control form-control-sm font-monospace">
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small mb-0 d-flex justify-content-between">
-                                    <span>H (גובה)</span><span class="ps-fx-badge d-none" data-fx-for="h">fx</span>
-                                </label>
-                                <input type="text"
-                                       id="ps-f-h"
-                                       data-formula-field="h"
-                                       class="form-control form-control-sm font-monospace">
-                            </div>
-                        </div>
-                        {# Быстрая вставка переменных формулы #}
-                        <div class="d-flex flex-wrap align-items-center gap-1">
-                            <span class="small text-muted" style="font-size: 0.72rem;">הוסף לנוסחה:</span>
-                            <button type="button"
-                                    class="btn btn-outline-secondary ps-pill-btn"
-                                    data-insert-var="p1">p1</button>
-                            <button type="button"
-                                    class="btn btn-outline-secondary ps-pill-btn"
-                                    data-insert-var="p2">p2</button>
-                            <button type="button"
-                                    class="btn btn-outline-secondary ps-pill-btn"
-                                    data-insert-var="p3">p3</button>
-                            <button type="button"
-                                    class="btn btn-outline-secondary ps-pill-btn"
-                                    data-insert-var="W">W</button>
-                            <button type="button"
-                                    class="btn btn-outline-secondary ps-pill-btn"
-                                    data-insert-var="H">H</button>
-                        </div>
-                        <div class="row g-2 align-items-end">
-                            <div class="col-6">
-                                <label class="form-label small mb-1">סדר שכבה (order)</label>
-                                <input type="number" id="ps-f-order" class="form-control form-control-sm">
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small mb-1">גודל גופן</label>
-                                <input type="number"
-                                       id="ps-f-font-size"
-                                       class="form-control form-control-sm"
-                                       placeholder="ברירת מחדל">
-                            </div>
-                        </div>
-                        <hr class="my-1">
-                        <div>
-                            <label class="form-label small fw-semibold mb-1">טקסט על הבלוק (אופציונלי)</label>
-                            <input type="text"
-                                   id="ps-f-text"
-                                   class="form-control form-control-sm"
-                                   placeholder="לדוגמה: MDF 6 או {p1} ס&quot;מ">
-                            <div class="d-flex flex-wrap gap-1 mt-1">
-                                <button type="button"
-                                        class="btn btn-outline-secondary ps-pill-btn"
-                                        data-insert-text="{p1}">{p1}</button>
-                                <button type="button"
-                                        class="btn btn-outline-secondary ps-pill-btn"
-                                        data-insert-text="{p2}">{p2}</button>
-                                <button type="button"
-                                        class="btn btn-outline-secondary ps-pill-btn"
-                                        data-insert-text="{p3}">{p3}</button>
-                                <button type="button"
-                                        class="btn btn-outline-secondary ps-pill-btn"
-                                        data-insert-text="{W}">{W}</button>
-                                <button type="button"
-                                        class="btn btn-outline-secondary ps-pill-btn"
-                                        data-insert-text="{H}">{H}</button>
-                            </div>
-                        </div>
-                        <div class="row g-2 align-items-end" dir="ltr">
-                            <div class="col-5">
-                                <label class="form-label small mb-0">text_x</label>
-                                <input type="text"
-                                       id="ps-f-text-x"
-                                       data-formula-field="text_x"
-                                       class="form-control form-control-sm font-monospace"
-                                       placeholder="auto">
-                            </div>
-                            <div class="col-5">
-                                <label class="form-label small mb-0">text_y</label>
-                                <input type="text"
-                                       id="ps-f-text-y"
-                                       data-formula-field="text_y"
-                                       class="form-control form-control-sm font-monospace"
-                                       placeholder="auto">
-                            </div>
-                            <div class="col-2 d-grid">
-                                <button type="button"
-                                        id="ps-btn-reset-text-pos"
-                                        class="btn btn-sm btn-outline-secondary px-1"
-                                        title="אפס למרכז הבלוק">
-                                    <i class="bi bi-bullseye"></i>
-                                </button>
-                            </div>
-                        </div>
-                        {# Необязательные переопределения стилей блока #}
-                        <details class="mt-1">
-                            <summary class="small fw-semibold text-secondary" style="cursor: pointer;">
-                                דריסת עיצוב
-                                מקומית
-                                (אופציונלי)
-                            </summary>
-                            <div class="row g-2 mt-1">
-                                <div class="col-6">
-                                    <label class="form-label small mb-0">צבע מילוי</label>
-                                    <input type="text"
-                                           id="ps-f-fill-color"
-                                           class="form-control form-control-sm font-monospace"
-                                           placeholder="#fab005">
-                                </div>
-                                <div class="col-6">
-                                    <label class="form-label small mb-0">צבע טקסט</label>
-                                    <input type="text"
-                                           id="ps-f-text-color"
-                                           class="form-control form-control-sm font-monospace"
-                                           placeholder="#000000">
-                                </div>
-                                <div class="col-6">
-                                    <label class="form-label small mb-0">צבע גבול</label>
-                                    <input type="text"
-                                           id="ps-f-border-color"
-                                           class="form-control form-control-sm font-monospace"
-                                           placeholder="#000000">
-                                </div>
-                                <div class="col-3">
-                                    <label class="form-label small mb-0">גבול</label>
-                                    <input type="number"
-                                           step="0.5"
-                                           id="ps-f-border-width"
-                                           class="form-control form-control-sm"
-                                           placeholder="auto">
-                                </div>
-                                <div class="col-3">
-                                    <label class="form-label small mb-0">אטימות</label>
-                                    <input type="number"
-                                           step="0.1"
-                                           min="0"
-                                           max="1"
-                                           id="ps-f-opacity"
-                                           class="form-control form-control-sm"
-                                           placeholder="auto">
-                                </div>
-                            </div>
-                        </details>
-                    </div>
-                    {# Просмотр JSON для контроля #}
-                    <details class="mt-3 pt-2 border-top">
-                        <summary class="small text-muted" style="cursor: pointer;">הצג JSON גולמי</summary>
-                        <pre id="ps-json-preview"
-                             class="bg-light border rounded p-2 mt-2 mb-0 small"
-                             dir="ltr"
-                             style="max-height: 220px;
-                                    overflow: auto;
-                                    font-size: 0.72rem"></pre>
-                    </details>
                 </div>
             </div>
         </div>
     </div>
-    {# Модальное окно создания/редактирования материала (PuzzleBlockPrototype) #}
+    {# Модальное окно 1: Открыть пресет (Библиотека с поиском, фильтрами BOM/Кастомизаторы и SVG-миниатюрами) #}
+    <div class="modal fade"
+         id="psOpenPresetModal"
+         tabindex="-1"
+         aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title fw-bold fs-6">
+                        <i class="bi bi-folder2-open me-2 text-primary"></i>ספריית פריסטים — בחר פריסט לפתיחה
+                    </h5>
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <ul class="nav nav-pills nav-fill gap-1" id="ps-open-tabs">
+                            <li class="nav-item">
+                                <button type="button"
+                                        class="nav-link py-1 px-3 small active"
+                                        data-filter-kind="all">
+                                    הכל <span class="badge bg-white text-dark border ms-1" data-count-kind="all">0</span>
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 small" data-filter-kind="bom">
+                                    <i class="bi bi-diagram-3 me-1"></i>מפרט דגם (BOM)
+                                    <span class="badge bg-white text-dark border ms-1" data-count-kind="bom">0</span>
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button"
+                                        class="nav-link py-1 px-3 small"
+                                        data-filter-kind="customizer">
+                                    <i class="bi bi-sliders me-1"></i>קסטומייזרים
+                                    <span class="badge bg-white text-dark border ms-1"
+                                          data-count-kind="customizer">0</span>
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button"
+                                        class="nav-link py-1 px-3 small"
+                                        data-filter-kind="unlinked">
+                                    ללא שיוך
+                                    <span class="badge bg-white text-dark border ms-1"
+                                          data-count-kind="unlinked">0</span>
+                                </button>
+                            </li>
+                        </ul>
+                        <div class="input-group input-group-sm" style="max-width: 280px">
+                            <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                            <input type="search"
+                                   id="ps-open-search"
+                                   class="form-control"
+                                   placeholder="חיפוש לפי שם, דגם BOM או קסטומייזר...">
+                        </div>
+                    </div>
+                    {# Подфильтр слотов BOM (виден только на вкладке BOM) #}
+                    <div id="ps-open-bom-slots"
+                         class="d-none d-flex flex-wrap align-items-center gap-1 mb-3 pb-2 border-bottom"></div>
+                    <div id="ps-open-grid" class="row g-2"></div>
+                    <div id="ps-open-empty" class="text-center text-muted py-5 d-none">
+                        <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50"></i>
+                        לא נמצאו פריסטים תואמים לסינון הנוכחי.
+                    </div>
+                </div>
+                <div class="modal-footer py-2 justify-content-between">
+                    <button type="button"
+                            id="ps-open-btn-new"
+                            class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-file-earmark-plus me-1"></i>צור פריסט חדש וריק
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            data-bs-dismiss="modal">סגור</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {# Модальное окно 2: Сохранить / Сохранить как / Свойства пресета #}
+    <div class="modal fade"
+         id="psSavePresetModal"
+         tabindex="-1"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title fw-bold fs-6" id="psSavePresetModalTitle">שמירת פריסט</h5>
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    <div id="ps-save-mode-hint"
+                         class="alert alert-info py-1 px-2 small mb-0 d-none"></div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">שם פריסט *</label>
+                        <input type="text"
+                               id="ps-s-name"
+                               class="form-control form-control-sm"
+                               placeholder="לדוגמה: 30 מסגרת עץ / חלון / חיזוק מנעול">
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">תיאור (אופציונלי)</label>
+                        <input type="text"
+                               id="ps-s-desc"
+                               class="form-control form-control-sm"
+                               placeholder="הערה קצרה לגבי השימוש בפריסט">
+                    </div>
+                    <div>
+                        <div class="d-flex align-items-center justify-content-between mb-1">
+                            <label class="form-label small fw-semibold mb-0">
+                                <i class="bi bi-link-45deg me-1 text-primary"></i>שיוך לקסטומייזרים
+                                <span class="badge text-bg-light border ms-1" id="ps-s-cmz-count">0</span>
+                            </label>
+                            <input type="search"
+                                   id="ps-s-cmz-search"
+                                   class="form-control form-control-sm"
+                                   style="max-width: 180px"
+                                   placeholder="סינון קסטומייזרים...">
+                        </div>
+                        <div id="ps-s-cmz-list" class="ps-cmz-checklist d-flex flex-column gap-1"></div>
+                    </div>
+                    <div id="ps-s-bom-section" class="d-none">
+                        <div class="small fw-semibold mb-1 text-secondary">
+                            <i class="bi bi-diagram-3 me-1"></i>בשימוש במפרטי דגמים (BOM):
+                        </div>
+                        <div id="ps-s-bom-list" class="d-flex flex-wrap gap-1"></div>
+                    </div>
+                    <div id="ps-s-error"
+                         class="alert alert-danger py-1 px-2 small mb-0 d-none"></div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            data-bs-dismiss="modal">ביטול</button>
+                    <button type="button"
+                            id="ps-btn-confirm-save"
+                            class="btn btn-sm btn-primary fw-semibold px-3">
+                        <i class="bi bi-check2-circle me-1"></i>שמור
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {# Модальное окно 3: Создание/редактирование материала (PuzzleBlockPrototype) #}
     <div class="modal fade" id="psProtoModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title fw-bold" id="psProtoModalTitle">חומר (אב טיפוס)</h5>
+                <div class="modal-header py-2">
+                    <h5 class="modal-title fw-bold fs-6" id="psProtoModalTitle">חומר (אב טיפוס)</h5>
                     <button type="button"
                             class="btn-close"
                             data-bs-dismiss="modal"
@@ -649,16 +1122,20 @@
                                    dir="ltr"
                                    placeholder="lock_reinforcement">
                         </div>
-                        <div class="col-6">
+                        <div class="col-12">
                             <label class="form-label small fw-semibold mb-1">סוג מילוי</label>
                             <select id="ps-p-fill-type" class="form-select form-select-sm">
                                 <option value="SOLID">צבע אחיד</option>
                                 <option value="PATTERN">תבנית SVG</option>
                             </select>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold mb-1">תבנית SVG</label>
-                            <select id="ps-p-pattern" class="form-select form-select-sm"></select>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">קוד תבנית SVG (למילוי PATTERN)</label>
+                            <textarea id="ps-p-pattern-svg"
+                                      rows="2"
+                                      dir="ltr"
+                                      class="form-control form-control-sm font-monospace"
+                                      placeholder='<line x1="0" y1="0" x2="10" y2="10" stroke="#333" stroke-width="1"/>'></textarea>
                         </div>
                         <div class="col-4">
                             <label class="form-label small mb-1">צבע מילוי</label>
@@ -713,7 +1190,7 @@
                     <div id="ps-p-error"
                          class="alert alert-danger py-1 px-2 small mt-2 d-none"></div>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer py-2">
                     <button type="button"
                             class="btn btn-sm btn-outline-secondary"
                             data-bs-dismiss="modal">ביטול</button>
