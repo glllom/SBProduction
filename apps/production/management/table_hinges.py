@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from catalog.models import ProductFamily, Hardware
+from apps.catalog.models import ProductFamily, Hardware
 from apps.engineering.models import HingeStandardHeight
 
 

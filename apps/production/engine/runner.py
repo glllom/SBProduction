@@ -159,7 +159,7 @@ class OrderSpecEngine:
         Прогоняет одну позицию через 6 базовых калькуляторов и подключённые плагины
         кастомизаторов в строгом порядке зависимостей.
         """
-        from production.engine.plugins import CustomizerPluginRegistry
+        from apps.production.engine.plugins import CustomizerPluginRegistry
 
         state = init_item_state(item=item, cache=cache, phase=phase)
         active_plugins = CustomizerPluginRegistry.resolve_for_item(state.customizers)
