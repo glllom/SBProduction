@@ -10,14 +10,14 @@
     1. Создайте файл apps/production/reports/glazing.py:
            @register_report("glazing", label='דו"ח זיגוג')
            class GlazingStationReport(BaseStationReport):
-               template_name = "production/reports/report_glazing.html"
                include_template = "production/includes/report_glazing.html"
+               is_portrait = True
 
                def get_extra_context(self, ctx: ReportContext) -> dict:
                    return {"glass_rows": ...}
     2. Перезапустите сервер и выберите 'דו"ח זיגוג' в поле report_handler нужной станции в админке.
     3. Если станции нужен обычный табличный отчёт — код писать вообще не нужно:
-       оставьте report_handler пустым (или 'generic') и укажите путь к HTML-шаблону.
+       оставьте report_handler пустым (или 'generic') и укажите путь к HTML-фрагменту.
 """
 
 from __future__ import annotations
@@ -56,41 +56,48 @@ class BaseStationReport:
     """
     Базовый класс обработчика отчёта производственной станции.
 
-    Подклассы переопределяют только нужные атрибуты (template_name, include_template,
-    is_portrait, default_label) и метод get_extra_context(ctx) для расчёта
-    специфических данных отчёта.
+    Подклассы переопределяют только нужные атрибуты (include_template, is_portrait,
+    default_label, include_in_master, use_master_wrapper) и метод get_extra_context(ctx)
+    для расчёта специфических данных отчёта.
     """
 
     code: str = 'generic'
     label: str = 'דו"ח טבלאי סטנדרטי (Generic)'
 
-    # Путь к автономному HTML-шаблону (если None — берётся station.template_name)
+    # Путь к автономному HTML-шаблону (используется только при use_master_wrapper = False)
     template_name: Optional[str] = None
-    # Путь к подключаемой секции для Master Print (если None — выводится из template_name)
+    # Путь к подключаемой секции для master_report.html (если None — выводится из station.template_name)
     include_template: Optional[str] = None
-    # Книжная ориентация страницы в Master Print (True для пресса и деревянных коробок)
+    # Книжная ориентация страницы (True для пресса и деревянных коробок)
     is_portrait: bool = False
     # Заголовок по умолчанию, если у станции не заданы label и name
     default_label: str = 'דו"ח ייצור'
-    # Требуется ли расчёт спецификации (OrderSpec) для автономного рендера (False для склада)
+    # Требуется ли расчёт спецификации (OrderSpec) для рендера (False для склада)
     requires_spec: bool = True
+    # Включать ли отчёт в сводный Master Print (False для накладной склада)
+    include_in_master: bool = True
+    # Рендерить ли одиночный отчёт через единую обёртку master_report.html (False для склада)
+    use_master_wrapper: bool = True
 
     def resolve_template_name(self, ctx: ReportContext) -> str:
-        """Определяет HTML-шаблон для автономного открытия отчёта станции."""
+        """Определяет HTML-шаблон для автономного открытия (при use_master_wrapper = False)."""
         if ctx.station and ctx.station.template_name:
             return ctx.station.template_name
         if self.template_name:
             return self.template_name
-        return 'production/reports/alum_frames_report.html'
+        return 'production/reports/master_report.html'
 
     def resolve_include_template(self, ctx: ReportContext) -> str:
-        """Определяет HTML-фрагмент для вставки секции в Master Print."""
+        """Определяет HTML-фрагмент для вставки секции в master_report.html."""
         if self.include_template:
             return self.include_template
 
         if ctx.station and ctx.station.template_name:
+            tmpl = ctx.station.template_name.strip()
+            if tmpl.startswith('production/includes/'):
+                return tmpl
             base_name = (
-                ctx.station.template_name.split('/')[-1]
+                tmpl.split('/')[-1]
                 .replace('_report.html', '')
                 .replace('.html', '')
             )
@@ -114,7 +121,7 @@ class BaseStationReport:
         return {}
 
     def build_context(self, ctx: ReportContext) -> Dict[str, Any]:
-        """Собирает полный контекст рендера для автономной страницы отчёта."""
+        """Собирает полный контекст рендера для автономной страницы (use_master_wrapper = False)."""
         spec_json = (
             ctx.order_spec.model_dump(by_alias=True)
             if ctx.order_spec is not None and hasattr(ctx.order_spec, 'model_dump')
@@ -134,13 +141,12 @@ class BaseStationReport:
             'order_qr': ctx.order_qr,
             'barcode_text': ctx.barcode_text,
             'now': timezone.now(),
-
         }
         base_context.update(self.get_extra_context(ctx))
         return base_context
 
     def build_master_section(self, ctx: ReportContext) -> Dict[str, Any]:
-        """Собирает словарь секции для сводного документа Master Print."""
+        """Собирает словарь секции для единого шаблона master_report.html (1 или N станций)."""
         extra = self.get_extra_context(ctx)
         section: Dict[str, Any] = {
             'has_special_detail': self._has_special_detail(ctx),
@@ -161,6 +167,8 @@ class BaseStationReport:
             'panel_groups': [],
             'frame_groups': [],
             'hardware_summary': [],
+            'facings_data': [],
+            'svg_patterns': [],
         }
         section.update(extra)
         return section

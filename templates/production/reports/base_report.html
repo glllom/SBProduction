@@ -19,15 +19,43 @@
     </head>
     <body class="{% block body_class %}{% endblock %}">
         <div class="no-print sb-report-toolbar d-flex flex-wrap align-items-center gap-2">
-            <button onclick="window.print()" class="btn btn-primary fw-semibold">
+            <button type="button"
+                    onclick="window.print()"
+                    class="btn btn-primary fw-semibold">
                 <i class="bi bi-printer-fill me-1"></i>{% block print_button_text %}הדפס דו''ח{% endblock %}
             </button>
-            <button onclick="window.close()" class="btn btn-outline-secondary">
-                <i class="bi bi-x-circle me-1"></i>{% block cancel_button_text %}ביטול / סגור{% endblock %}
+            <button type="button"
+                    onclick="sbCloseOrBack()"
+                    class="btn btn-outline-secondary">
+                <i class="bi bi-x-circle me-1"></i>{% block cancel_button_text %}סגור / חזור להזמנה{% endblock %}
             </button>
             {% block extra_buttons %}{% endblock %}
         </div>
         {% block content %}{% endblock %}
+        <script>
+    function sbCloseOrBack() {
+        if (window.opener && !window.opener.closed) {
+            window.close();
+            return;
+        }
+        {% if order and order.pk %}
+            window.location.href = "{% url 'order-detail' order.pk %}";
+        {% else %}
+            window.history.back();
+        {% endif %}
+    }
+
+    (function () {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('autoprint') === '1') {
+            window.addEventListener('load', function () {
+                setTimeout(function () {
+                    window.print();
+                }, 300);
+            });
+        }
+    })();
+        </script>
         {% block extra_js %}{% endblock %}
     </body>
 </html>

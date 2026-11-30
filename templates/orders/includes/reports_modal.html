@@ -82,21 +82,11 @@
                             </div>
                             <div class="card-body d-flex flex-column gap-2 p-3">
                                 <!-- Мастер-отчёт -->
-                                {% if order.has_split_installation and order.status == 'PHASE1_PRODUCTION' %}
-                                    <button type="button"
-                                            class="btn btn-primary btn-sm text-start btn-generate-action disabled opacity-50"
-                                            disabled
-                                            title="לא זמין בשלב א'"
-                                            data-url="{% url 'production:station-report' order.pk %}?station=ALL">
-                                        <i class="bi bi-printer-fill me-1"></i><strong>הדפסת הכל (Master)</strong>
-                                    </button>
-                                {% else %}
-                                    <button type="button"
-                                            class="btn btn-primary btn-sm text-start btn-generate-action"
-                                            data-url="{% url 'production:station-report' order.pk %}?station=ALL">
-                                        <i class="bi bi-printer-fill me-1"></i><strong>הדפסת הכל (Master)</strong>
-                                    </button>
-                                {% endif %}
+                                <button type="button"
+                                        class="btn btn-primary btn-sm text-start btn-generate-action"
+                                        data-url="{% url 'production:station-report' order.pk %}?station=ALL">
+                                    <i class="bi bi-printer-fill me-1"></i><strong>הדפסת הכל (Master)</strong>
+                                </button>
                                 <!-- Участки (станции с типом REPORT) -->
                                 {% for station in order.get_production_stations %}
                                     {% if station.is_report %}
@@ -124,6 +114,8 @@
                                                     data-station-name="{{ station.label|default:station.name }}"
                                                     data-note="{{ station.note_text|default:'' }}"
                                                     title="{% if station.note_text %}הערה קיימת:
+
+
 
 
 

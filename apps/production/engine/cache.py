@@ -311,7 +311,7 @@ class OrderReferenceCache:
                 }
 
             cache.puzzle_prototypes = {
-                p.code: p for p in PuzzleBlockPrototype.all()
+                p.code: p for p in PuzzleBlockPrototype.objects.all()
             }
             cache.puzzle_presets_by_name = {p.name: p for p in PuzzlePreset.objects.all()}
 
