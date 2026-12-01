@@ -206,8 +206,12 @@ class DoorLabelGenerator:
         lock_label = cls._format_hardware_label(spec.lock_name, lock_macro)
         hinge_label = cls._format_hardware_label(spec.hinge_name, hinge_macro)
 
-        # 4. Макрос фасада, текстовая сводка кастомизаторов и высоты петель
-        front_program_code = cache.front_engravings.get(front.id, "") if front else ""
+        # 4. Объект макроса фасада, текстовая сводка кастомизаторов и высоты петель
+        front_macro_obj = (
+            getattr(cache, 'front_engraving_files', {}).get(front.id)
+            if front else None
+        )
+        fallback_front_code = cache.front_engravings.get(front.id, "") if front else ""
         addons_summary = cls._build_addons_summary(spec)
         padded_hinges = (list(spec.hinge_heights or []) + [None] * 5)[:5]
         engraving_data = spec.engraving_data or {}
@@ -232,16 +236,27 @@ class DoorLabelGenerator:
             leaf_h = panel.get('height', spec.height)
 
             for l_type in label_types:
-                cnc_program, edge_shape = cls._resolve_perimeter_routing(
-                    label_type=l_type,
-                    family_id=family_id,
-                    leaf_role=role,
-                    cache=cache,
-                )
                 target_machine = (
                         cnc_targets.get(int(l_type))
                         or cnc_targets.get(str(int(l_type)))
                         or DoorLabel.TargetMachine.ACCORD_STD
+                )
+                cnc_program, rebate, perimeter_macro = cls._resolve_perimeter_routing(
+                    label_type=l_type,
+                    family_id=family_id,
+                    leaf_role=role,
+                    cache=cache,
+                    machine=target_machine,
+                    family_code=family_code,
+                )
+                front_program_code = (
+                    front_macro_obj.get_macro_name(target_machine, family_code=family_code)
+                    if front_macro_obj else fallback_front_code
+                )
+                effective_rebate = bool(
+                    rebate
+                    or getattr(spec, 'rebate', False)
+                    or getattr(spec, 'edge_shape', False)
                 )
 
                 draft: Dict[str, Any] = {
@@ -281,7 +296,15 @@ class DoorLabelGenerator:
                     spec=spec,
                     engraving_data=engraving_data,
                     cnc_program=cnc_program,
-                    edge_shape=edge_shape,
+                    rebate=effective_rebate,
+                    macros={
+                        'lock': lock_macro,
+                        'hinge': hinge_macro,
+                        'front': front_macro_obj,
+                        'perimeter': perimeter_macro,
+                    },
+                    state=state,
+                    cache=cache,
                 )
                 drafts.append(draft)
 
@@ -301,8 +324,10 @@ class DoorLabelGenerator:
             family_id: Optional[int],
             leaf_role: int,
             cache: OrderReferenceCache,
-    ) -> Tuple[str, bool]:
-        """Подбирает имя файла периметральной обработки и флаг edge_shape для наклеек 0 и 1."""
+            machine: str = '',
+            family_code: str = '',
+    ) -> Tuple[str, bool, Optional[PerimeterRoutingFile]]:
+        """Подбирает имя файла периметральной обработки, флаг rebate и объект PerimeterRoutingFile."""
         routing_obj: Optional[PerimeterRoutingFile] = None
 
         if label_type == DoorLabel.LabelType.PRE_ROUGHING:
@@ -310,11 +335,13 @@ class DoorLabelGenerator:
         elif label_type == DoorLabel.LabelType.ROUGHING and family_id:
             routing_obj = cache.perimeter_by_family.get(family_id)
 
-        if not routing_obj or not routing_obj.file_name:
-            return '', False
+        if not routing_obj:
+            return '', False, None
 
-        raw_filename = routing_obj.file_name.strip()
-        edge_shape = bool(routing_obj.edge_shape)
+        raw_filename = routing_obj.get_macro_name(machine, family_code=family_code)
+        rebate = bool(routing_obj.rebate)
+        if not raw_filename:
+            return '', rebate, routing_obj
 
         # Для двустворчатых дверей добавляем суффикс _dbl1 / _dbl2 к имени программы
         if leaf_role == DoorLabel.LeafRole.ACTIVE:
@@ -326,9 +353,9 @@ class DoorLabelGenerator:
 
         if suffix:
             name, ext = os.path.splitext(raw_filename)
-            return (f"{name}{suffix}{ext}" if ext else f"{name}{suffix}"), edge_shape
+            return (f"{name}{suffix}{ext}" if ext else f"{name}{suffix}"), rebate, routing_obj
 
-        return raw_filename, edge_shape
+        return raw_filename, rebate, routing_obj
 
     @classmethod
     def _build_qr_payload(
@@ -339,9 +366,11 @@ class DoorLabelGenerator:
             spec,
             engraving_data: Dict[str, Any],
             cnc_program: str = '',
-            edge_shape: bool = False,
+            rebate: bool = False,
+            macros: Optional[Dict[str, Any]] = None,
+            state: Any = None,
+            cache: Any = None,
     ) -> str:
-        """Делегирует сборку QR-строки зарегистрированному драйверу станка ЧПУ."""
         driver = MachineRegistry.get(machine)
         raw_thickness = float(spec.leaf_thickness or 0)
         thickness_mm = (
@@ -358,12 +387,16 @@ class DoorLabelGenerator:
             height_mm=cls._cm_to_mm(float(draft.get('height') or spec.height or 0)),
             thickness_mm=thickness_mm,
             edge_type=str(draft.get('edge_type') or spec.wood_edge_type or 'STANDARD'),
-            edge_shape=edge_shape,
+            rebate=rebate,
             cnc_program=cnc_program,
             lock_height=spec.lock_height,
             hinge_heights=list(spec.hinge_heights or []),
             engraving_data=engraving_data or {},
             spec=spec,
+            draft=draft,
+            macros=macros or {},
+            state=state,
+            cache=cache,
         )
         return driver.build_qr_payload(ctx)
 

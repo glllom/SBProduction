@@ -305,8 +305,8 @@ class CustomizerPuzzleMappingAdmin(ModelAdmin):
 
 @admin.register(PerimeterRoutingFile)
 class PerimeterRoutingFileAdmin(ModelAdmin):
-    list_display = ('id', 'file_name', 'display_doors', 'edge_shape', 'description')
-    list_filter = ('edge_shape', 'doors')
+    list_display = ('id', 'file_name', 'display_doors', 'rebate', 'description')
+    list_filter = ('rebate', 'doors')
     search_fields = ('file_name', 'description', 'doors__name')
     filter_horizontal = ('doors',)
 
@@ -333,9 +333,12 @@ class HardwareMacroFileAdmin(ModelAdmin):
     filter_horizontal = ('door_families',)
     save_as = True
     fieldsets = (
-        ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'description')}),
+        ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'params', 'description')}),
         ('שיוך לפרזול ומשפחות', {'fields': ('hardware', 'door_families')}),
     )
+    formfield_overrides = {
+        models.JSONField: {'widget': JSONEditorWidget},
+    }
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('machining_feature').prefetch_related('hardware',

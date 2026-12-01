@@ -59,8 +59,9 @@ class OrderReferenceCache:
     perimeter_pre_roughing: Optional[PerimeterRoutingFile] = None
     perimeter_by_family: Dict[int, PerimeterRoutingFile] = field(default_factory=dict)
     hardware_macros: Dict[Tuple[int, int], List[HardwareMacroFile]] = field(default_factory=dict)
-    customizer_macros: Dict[int, str] = field(default_factory=dict)
+    customizer_macros: Dict[int, CustomizerMacroFile] = field(default_factory=dict)
     front_engravings: Dict[int, str] = field(default_factory=dict)
+    front_engraving_files: Dict[int, FrontEngravingFile] = field(default_factory=dict)
 
     # Puzzles
     puzzle_prototypes: Dict[str, PuzzleBlockPrototype] = field(default_factory=dict)
@@ -178,6 +179,12 @@ class OrderReferenceCache:
                     customizer_ids.add(gc.customizer.outward_replacement_id)
             cache.customizers_by_group = dict(grouped_gc)
 
+        for req_list in cache.required_customizers_by_product.values():
+            for c in req_list:
+                customizer_ids.add(c.id)
+                if c.outward_replacement_id:
+                    customizer_ids.add(c.outward_replacement_id)
+
         # 5. Materials (full catalog is compact; eliminates all per-door sheet/color queries)
         mats_by_gc: Dict[Tuple[str, Optional[int]], List[Material]] = defaultdict(list)
         for mat in Material.objects.select_related('color', 'outward_substitute', 'outward_substitute__color').all():
@@ -273,12 +280,15 @@ class OrderReferenceCache:
 
             # Perimeter routing files
             all_perimeters = list(PerimeterRoutingFile.objects.prefetch_related('doors').order_by('id'))
-            if all_perimeters:
-                cache.perimeter_pre_roughing = all_perimeters[0]
             for prf in all_perimeters:
-                for fam in prf.doors.all():
+                prf_doors = list(prf.doors.all())
+                if not prf_doors and cache.perimeter_pre_roughing is None:
+                    cache.perimeter_pre_roughing = prf
+                for fam in prf_doors:
                     if fam.id in family_ids:
                         cache.perimeter_by_family.setdefault(fam.id, prf)
+            if cache.perimeter_pre_roughing is None and all_perimeters:
+                cache.perimeter_pre_roughing = all_perimeters[0]
 
             # Hardware macros
             if family_ids:
@@ -298,17 +308,15 @@ class OrderReferenceCache:
 
             if customizer_ids:
                 cache.customizer_macros = {
-                    cmf.customizer_id: cmf.file_name.strip()
+                    cmf.customizer_id: cmf
                     for cmf in CustomizerMacroFile.objects.filter(customizer_id__in=customizer_ids)
-                    if cmf.file_name and cmf.file_name.strip()
                 }
 
             if front_ids:
-                cache.front_engravings = {
-                    fef.front_id: fef.file_name.strip()
-                    for fef in FrontEngravingFile.objects.filter(front_id__in=front_ids)
-                    if fef.file_name and fef.file_name.strip()
-                }
+                for fef in FrontEngravingFile.objects.filter(front_id__in=front_ids):
+                    cache.front_engraving_files[fef.front_id] = fef
+                    if fef.file_name and fef.file_name.strip():
+                        cache.front_engravings[fef.front_id] = fef.file_name.strip()
 
             cache.puzzle_prototypes = {
                 p.code: p for p in PuzzleBlockPrototype.objects.all()

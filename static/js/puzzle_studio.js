@@ -1,36 +1,125 @@
 (function () {
     'use strict';
 
+    /**
+     * @typedef {Object} StudioPrototype
+     * @property {number} id
+     * @property {string} code
+     * @property {string} name
+     * @property {string} fill_type
+     * @property {string} fill_color
+     * @property {string} pattern_svg
+     * @property {string} pattern_id
+     * @property {string} svg_content
+     * @property {string} border_color
+     * @property {number} border_width
+     * @property {string} border_dasharray
+     * @property {number} opacity
+     * @property {string} default_text_color
+     * @property {number} default_font_size
+     */
+
+    /**
+     * @typedef {Object} StudioBomUsage
+     * @property {string} slot_key
+     * @property {string} slot_label
+     * @property {string} product_name
+     */
+
+    /**
+     * @typedef {Object} StudioBomSlot
+     * @property {string} key
+     * @property {string} label
+     */
+
+    /**
+     * @typedef {Object} StudioPreset
+     * @property {number} id
+     * @property {string} name
+     * @property {string} description
+     * @property {{face: Array<Object>, sandwich: Array<Object>}} blocks_config
+     * @property {Array<number>} customizer_ids
+     * @property {Array<StudioBomUsage>} bom_usages
+     * @property {Array<StudioBomSlot>} bom_slots
+     * @property {string} usage_kind
+     */
+
+    /**
+     * @typedef {Object} StudioCustomizer
+     * @property {number} id
+     * @property {string} code
+     * @property {string} name
+     * @property {Array<{key: string, label: string, default: string}>} params
+     */
+
+    /**
+     * @typedef {Object} StudioBootstrap
+     * @property {number|null} initial_preset_id
+     * @property {Array<StudioPrototype>} prototypes
+     * @property {Array<StudioPreset>} presets
+     * @property {Array<StudioCustomizer>} customizers
+     * @property {Array<StudioBomSlot>} bom_slots_meta
+     */
+
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const root = document.getElementById('puzzle-studio-root');
     const bootstrapEl = document.getElementById('puzzle-studio-bootstrap');
     if (!root || !bootstrapEl) return;
 
+    /** @type {StudioBootstrap} */
     const BOOT = JSON.parse(bootstrapEl.textContent);
     const SAVE_PRESET_URL = root.dataset.savePresetUrl;
     const DELETE_PRESET_URL_TPL = root.dataset.deletePresetUrlTemplate;
     const SAVE_PROTO_URL = root.dataset.saveProtoUrl;
     const CSRF_TOKEN = root.querySelector('input[name="csrfmiddlewaretoken"]')?.value || '';
 
-    const state = {
-        prototypes: BOOT.prototypes || [],
-        presets: BOOT.presets || [],
-        customizers: BOOT.customizers || [],
+    let localPatternSeq = 0;
 
-        currentPresetId: null, // null = новый несохранённый пресет
+    const THUMB_PARAMS = {
+        W: 80,
+        H: 210,
+        thickness: 4,
+        p1: 20, p2: 10, p3: 10, p4: 10, p5: 10,
+        customFlags: {p1: false, p2: false, p3: false, p4: false, p5: false},
+    };
+
+    const state = {
+        /** @type {Array<StudioPrototype>} */
+        prototypes: BOOT.prototypes || [],
+        /** @type {Array<StudioPreset>} */
+        presets: BOOT.presets || [],
+        /** @type {Array<StudioCustomizer>} */
+        customizers: BOOT.customizers || [],
+        /** @type {Array<StudioBomSlot>} */
+        bomSlotsMeta: BOOT.bom_slots_meta || [],
+
+        currentPresetId: null, // null = новый пустой пресет
         name: '',
         description: '',
         blocks: {face: [], sandwich: []},
         customizerIds: [],
 
         overlayPresetIds: new Set(),
+        overlaySearch: '',
+        protoSearch: '',
         activeView: 'face',
+        activeSideTab: 'props', // 'props' | 'layers' | 'json'
         selectedIndex: null,
         tool: 'select', // 'select' | 'draw'
         activeProtoCode: (BOOT.prototypes && BOOT.prototypes[0]) ? BOOT.prototypes[0].code : '',
         gridSnap: 2,
         dirty: false,
         history: [],
+
+        // Фильтры модального окна "Открыть пресет"
+        openFilterKind: 'all', // 'all' | 'bom' | 'customizer' | 'unlinked'
+        openFilterBomSlot: 'all',
+        openSearch: '',
+
+        // Режим модального окна "Сохранить"
+        saveModalMode: 'save', // 'save' | 'save-as' | 'edit-meta'
+        saveDraftCustomizerIds: [],
+        saveCmzSearch: '',
 
         lastFormulaInput: null,
         testParams: {
@@ -43,12 +132,34 @@
         drag: null,
     };
 
-    // ---------- DOM refs ----------
-    const $ = (id) => document.getElementById(id);
+    // ---------- DOM & Bootstrap Modal Helpers ----------
+    const byId = (id) => document.getElementById(id);
     const svgMap = {
-        face: $('ps-svg-face'),
-        sandwich: $('ps-svg-sandwich'),
+        face: byId('ps-svg-face'),
+        sandwich: byId('ps-svg-sandwich'),
     };
+
+    function getBootstrapModal(modalEl) {
+        if (!modalEl) return null;
+        const bs = window['bootstrap'];
+        if (!bs || !bs.Modal) return null;
+        return bs.Modal.getOrCreateInstance(modalEl);
+    }
+
+    function showModalById(id) {
+        const inst = getBootstrapModal(byId(id));
+        if (inst) {
+            inst.show();
+            return true;
+        }
+        setStatus('שגיאה: Bootstrap Modal לא נטען בדף.', true);
+        return false;
+    }
+
+    function hideModalById(id) {
+        const inst = getBootstrapModal(byId(id));
+        if (inst) inst.hide();
+    }
 
     // ---------- SVG Pattern Helpers ----------
     function getGlobalDefs() {
@@ -87,7 +198,7 @@
                 `<svg xmlns="${SVG_NS}">${patternMarkup}</svg>`,
                 'image/svg+xml'
             );
-            if (doc.querySelector('parsererror')) return null;
+            if (doc.getElementsByTagName('parsererror').length > 0) return null;
             const pat = doc.documentElement.firstElementChild;
             return pat ? document.importNode(pat, true) : null;
         } catch {
@@ -107,12 +218,31 @@
     }
 
     // ---------- Helpers ----------
+    /** @returns {StudioPrototype|null} */
     function getProto(code) {
         return state.prototypes.find((p) => p.code === code) || null;
     }
 
+    /** @returns {StudioPreset|null} */
+    function getCurrentPresetObj() {
+        return state.currentPresetId !== null
+            ? (state.presets.find((p) => p.id === state.currentPresetId) || null)
+            : null;
+    }
+
+    function getCustomizerName(cid) {
+        const c = state.customizers.find((x) => x.id === cid);
+        return c ? c.name : '';
+    }
+
     function deepClone(obj) {
         return JSON.parse(JSON.stringify(obj));
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[c]));
     }
 
     function isFormula(val) {
@@ -143,15 +273,15 @@
 
     function renderBlockText(rawText, params) {
         if (!rawText) return '';
-        return String(rawText).replace(/\{([^}]+)\}/g, (full, expr) => {
+        return String(rawText).replace(/\{([^}]+)}/g, (full, expr) => {
             const val = evalFormula(expr.trim(), params);
             return Number.isInteger(val) ? String(val) : String(Math.round(val * 100) / 100);
         });
     }
 
-    function resolveBlockVisual(block) {
+    function resolveBlockVisual(block, paramsOverride = null) {
         const proto = getProto(block.component);
-        const p = state.testParams;
+        const p = paramsOverride || state.testParams;
         const x = evalFormula(block.x ?? 0, p);
         const y = evalFormula(block.y ?? 0, p);
         const w = Math.max(0.5, evalFormula(block.w ?? 0, p));
@@ -175,7 +305,8 @@
                 }
             }
         }
-        const isCustom = textParamKey ? Boolean(p.customFlags[textParamKey]) : false;
+        const flags = p.customFlags || {};
+        const isCustom = textParamKey ? Boolean(flags[textParamKey]) : false;
         const defaultTextColor = (proto && proto.default_text_color) || '#000000';
         const textColor = isCustom ? '#dc3545' : (block.text_color || defaultTextColor);
 
@@ -224,7 +355,7 @@
     }
 
     function setStatus(msg, isError = false) {
-        const el = $('ps-status-msg');
+        const el = byId('ps-status-msg');
         el.textContent = msg;
         el.className = 'small ' + (isError ? 'text-danger fw-semibold' : 'text-success fw-semibold');
         if (msg) {
@@ -238,22 +369,27 @@
 
     function setDirty(flag) {
         state.dirty = flag;
-        $('ps-dirty-dot').classList.toggle('d-none', !flag);
+        byId('ps-dirty-dot').classList.toggle('d-none', !flag);
     }
 
     function pushHistory() {
         state.history.push(deepClone(state.blocks));
         if (state.history.length > 40) state.history.shift();
-        $('ps-btn-undo').disabled = state.history.length === 0;
+        byId('ps-btn-undo').disabled = state.history.length === 0;
     }
 
     function undo() {
         if (!state.history.length) return;
         state.blocks = state.history.pop();
         state.selectedIndex = null;
-        $('ps-btn-undo').disabled = state.history.length === 0;
+        byId('ps-btn-undo').disabled = state.history.length === 0;
         setDirty(true);
         renderAll();
+    }
+
+    function confirmDiscardIfDirty() {
+        if (!state.dirty) return true;
+        return window.confirm('יש שינויים שלא נשמרו בפריסט הנוכחי. להמשיך בלי לשמור?');
     }
 
     // ---------- Preset Loading ----------
@@ -272,32 +408,24 @@
         state.customizerIds = [...(preset.customizer_ids || [])];
         state.selectedIndex = null;
         state.history = [];
-        $('ps-btn-undo').disabled = true;
+        byId('ps-btn-undo').disabled = true;
         setDirty(false);
 
         syncTestParamsFromLinkedCustomizer();
         renderAll();
     }
 
-    function startNewPreset(copyFromCurrent = false) {
-        if (copyFromCurrent) {
-            state.currentPresetId = null;
-            state.name = (state.name || 'פריסט') + ' (עותק)';
-            state.blocks = deepClone(state.blocks);
-            state.customizerIds = [];
-        } else {
-            state.currentPresetId = null;
-            state.name = '';
-            state.description = '';
-            state.blocks = {face: [], sandwich: []};
-            state.customizerIds = [];
-        }
+    function startNewPreset() {
+        state.currentPresetId = null;
+        state.name = '';
+        state.description = '';
+        state.blocks = {face: [], sandwich: []};
+        state.customizerIds = [];
         state.selectedIndex = null;
         state.history = [];
-        $('ps-btn-undo').disabled = true;
-        setDirty(true);
+        byId('ps-btn-undo').disabled = true;
+        setDirty(false);
         renderAll();
-        $('ps-preset-name').focus();
     }
 
     function syncTestParamsFromLinkedCustomizer() {
@@ -312,36 +440,45 @@
         }
     }
 
-    // ---------- Rendering UI ----------
-    function renderPresetSelect() {
-        const sel = $('ps-preset-select');
-        sel.innerHTML = '';
-        if (state.currentPresetId === null) {
-            const opt = document.createElement('option');
-            opt.value = '';
-            opt.textContent = '— פריסט חדש (לא שמור) —';
-            opt.selected = true;
-            sel.appendChild(opt);
+    // ---------- Rendering Document Header & Overlays ----------
+    function renderDocumentHeader() {
+        const preset = getCurrentPresetObj();
+        const titleEl = byId('ps-doc-title');
+        const badgesEl = byId('ps-doc-badges');
+
+        titleEl.textContent = state.name ? state.name : 'פריסט חדש (ללא שם)';
+        byId('ps-btn-delete-preset').disabled = state.currentPresetId === null;
+        byId('ps-dirty-dot').classList.toggle('d-none', !state.dirty);
+
+        badgesEl.innerHTML = '';
+        if (preset && preset.bom_slots && preset.bom_slots.length) {
+            const slotLabels = preset.bom_slots.map((s) => s.label).join(', ');
+            const b = document.createElement('span');
+            b.className = 'badge text-bg-info bg-opacity-25 text-dark border';
+            b.textContent = `BOM: ${slotLabels}`;
+            badgesEl.appendChild(b);
         }
-        for (const p of state.presets) {
-            const opt = document.createElement('option');
-            opt.value = String(p.id);
-            opt.textContent = p.name;
-            if (p.id === state.currentPresetId) opt.selected = true;
-            sel.appendChild(opt);
+        if (state.customizerIds.length) {
+            const b = document.createElement('span');
+            b.className = 'badge text-bg-primary bg-opacity-10 text-primary border';
+            b.textContent = `קסטומייזרים: ${state.customizerIds.length}`;
+            badgesEl.appendChild(b);
         }
-        $('ps-preset-name').value = state.name;
-        $('ps-preset-desc').value = state.description;
-        $('ps-btn-delete-preset').disabled = state.currentPresetId === null;
     }
 
     function renderOverlayMenu() {
-        const menu = $('ps-overlay-menu');
+        const menu = byId('ps-overlay-menu');
+        const q = state.overlaySearch.trim().toLowerCase();
         menu.innerHTML = '';
+
+        let visibleCount = 0;
         for (const p of state.presets) {
             if (p.id === state.currentPresetId) continue;
+            if (q && !p.name.toLowerCase().includes(q)) continue;
+            visibleCount++;
+
             const label = document.createElement('label');
-            label.className = 'dropdown-item d-flex align-items-center gap-2 rounded small';
+            label.className = 'dropdown-item d-flex align-items-center gap-2 rounded small py-1';
             label.style.cursor = 'pointer';
             const cb = document.createElement('input');
             cb.type = 'checkbox';
@@ -350,54 +487,29 @@
             cb.addEventListener('change', () => {
                 if (cb.checked) state.overlayPresetIds.add(p.id);
                 else state.overlayPresetIds.delete(p.id);
-                $('ps-overlay-count').textContent = String(state.overlayPresetIds.size);
+                byId('ps-overlay-count').textContent = String(state.overlayPresetIds.size);
                 renderCanvases();
             });
             const span = document.createElement('span');
+            span.className = 'text-truncate';
             span.textContent = p.name;
             label.append(cb, span);
             menu.appendChild(label);
         }
-        $('ps-overlay-count').textContent = String(state.overlayPresetIds.size);
-    }
 
-    function renderCustomizerMenu() {
-        const menu = $('ps-customizer-menu');
-        menu.innerHTML = '';
-        for (const c of state.customizers) {
-            const label = document.createElement('label');
-            label.className = 'dropdown-item d-flex align-items-center gap-2 rounded small';
-            label.style.cursor = 'pointer';
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.className = 'form-check-input m-0';
-            cb.checked = state.customizerIds.includes(c.id);
-            cb.addEventListener('change', () => {
-                if (cb.checked) {
-                    if (!state.customizerIds.includes(c.id)) state.customizerIds.push(c.id);
-                } else {
-                    state.customizerIds = state.customizerIds.filter((id) => id !== c.id);
-                }
-                setDirty(true);
-                $('ps-customizer-count').textContent = String(state.customizerIds.length);
-                syncTestParamsFromLinkedCustomizer();
-                renderTestParamsBar();
-                renderCanvases();
-            });
-            const span = document.createElement('span');
-            span.textContent = c.name;
-            label.append(cb, span);
-            menu.appendChild(label);
+        if (!visibleCount) {
+            menu.innerHTML = '<div class="text-muted small text-center py-2">לא נמצאו פריסטים</div>';
         }
-        $('ps-customizer-count').textContent = String(state.customizerIds.length);
+        byId('ps-overlay-count').textContent = String(state.overlayPresetIds.size);
     }
 
+    // ---------- Prototypes, Layers (Face + Sandwich) & JSON Tabs ----------
     function createSwatchSvg(proto, width = 34, height = 22) {
         const svg = svgEl('svg', {
             viewBox: `0 0 ${width} ${height}`,
             width,
             height,
-            class: 'flex-shrink-0 rounded border'
+            class: 'flex-shrink-0 rounded border',
         });
         if (proto.fill_type === 'PATTERN' && proto.pattern_id) {
             svg.appendChild(svgEl('rect', {x: 0, y: 0, width, height, fill: proto.fill_color, opacity: proto.opacity}));
@@ -420,72 +532,104 @@
     }
 
     function renderPrototypesList() {
-        const list = $('ps-proto-list');
-        const sel = $('ps-f-component');
+        const list = byId('ps-proto-list');
+        const sel = byId('ps-f-component');
+        const countEl = byId('ps-proto-count');
         list.innerHTML = '';
         sel.innerHTML = '';
 
+        // В select инспектора всегда загружаем все прототипы
         for (const p of state.prototypes) {
             const opt = document.createElement('option');
             opt.value = p.code;
             opt.textContent = `${p.name} [${p.code}]`;
             sel.appendChild(opt);
+        }
 
-            const item = document.createElement('div');
-            item.className = 'ps-proto-item' + (p.code === state.activeProtoCode ? ' active' : '');
-            item.appendChild(createSwatchSvg(p));
+        const q = state.protoSearch.trim().toLowerCase();
+        const filtered = q
+            ? state.prototypes.filter((p) =>
+                p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
+            )
+            : state.prototypes;
 
-            const info = document.createElement('div');
-            info.className = 'flex-grow-1 overflow-hidden';
-            info.innerHTML = `<div class="small fw-semibold text-truncate">${escapeHtml(p.name)}</div>
-                              <div class="text-muted font-monospace text-truncate" style="font-size:0.7rem;" dir="ltr">${escapeHtml(p.code)}</div>`;
+        if (countEl) {
+            countEl.textContent = q
+                ? `${filtered.length}/${state.prototypes.length}`
+                : String(state.prototypes.length);
+        }
 
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button';
-            editBtn.className = 'btn btn-sm btn-link text-secondary p-0 px-1';
-            editBtn.title = 'ערוך חומר';
-            editBtn.innerHTML = '<i class="bi bi-pencil-square"></i>';
-            editBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openProtoModal(p);
-            });
+        if (!filtered.length) {
+            list.innerHTML = '<div class="text-muted small text-center py-3">לא נמצאו חומרים תואמים</div>';
+        } else {
+            for (const p of filtered) {
+                const isDrawingThis = state.tool === 'draw' && p.code === state.activeProtoCode;
+                const item = document.createElement('div');
+                item.className = 'ps-proto-item' + (isDrawingThis ? ' active' : '');
+                item.appendChild(createSwatchSvg(p));
 
-            item.append(info, editBtn);
-            item.addEventListener('click', () => {
-                state.activeProtoCode = p.code;
-                setTool('draw');
-                renderPrototypesList();
-            });
-            list.appendChild(item);
+                const info = document.createElement('div');
+                info.className = 'flex-grow-1 overflow-hidden';
+                info.innerHTML = `<div class="small fw-semibold text-truncate">${escapeHtml(p.name)}</div>
+                                  <div class="text-muted font-monospace text-truncate" style="font-size:0.7rem;" dir="ltr">${escapeHtml(p.code)}</div>`;
+
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = 'btn btn-sm btn-link text-secondary p-0 px-1';
+                editBtn.title = 'ערוך חומר';
+                editBtn.innerHTML = '<i class="bi bi-pencil-square"></i>';
+                editBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openProtoModal(p);
+                });
+
+                item.append(info, editBtn);
+                item.addEventListener('click', () => {
+                    if (state.tool === 'draw' && state.activeProtoCode === p.code) {
+                        setTool('select');
+                        return;
+                    }
+                    state.activeProtoCode = p.code;
+                    setTool('draw');
+                });
+                list.appendChild(item);
+            }
+        }
+
+        const activeBlocks = state.blocks[state.activeView] || [];
+        if (state.selectedIndex !== null && activeBlocks[state.selectedIndex]) {
+            sel.value = activeBlocks[state.selectedIndex].component || '';
         }
     }
 
-    function renderLayersList() {
-        const list = $('ps-layers-list');
-        const blocks = state.blocks[state.activeView] || [];
-        $('ps-active-view-label').textContent = state.activeView === 'face' ? 'פנים — Face' : 'חתך — Sandwich';
-        $('ps-layers-count').textContent = String(blocks.length);
-        list.innerHTML = '';
+    function renderLayerSection(view, listEl, countEl, hdrEl) {
+        const blocks = state.blocks[view] || [];
+        countEl.textContent = String(blocks.length);
+        hdrEl.classList.toggle('active-group', state.activeView === view);
+        listEl.innerHTML = '';
 
         const indexed = blocks.map((b, idx) => ({b, idx}))
             .sort((a, b) => Number(b.b.order ?? 10) - Number(a.b.order ?? 10));
 
         if (!indexed.length) {
-            list.innerHTML = '<div class="text-muted small text-center py-2">אין בלוקים בתצוגה זו</div>';
+            listEl.innerHTML = '<div class="text-muted small text-center py-1" style="font-size:0.75rem;">ריק</div>';
             return;
         }
 
         for (const {b, idx} of indexed) {
             const proto = getProto(b.component);
+            const isSelected = state.activeView === view && state.selectedIndex === idx;
             const row = document.createElement('div');
-            row.className = 'ps-layer-item' + (state.selectedIndex === idx ? ' active' : '');
+            row.className = 'ps-layer-item' + (isSelected ? ' active' : '');
 
             const left = document.createElement('div');
             left.className = 'd-flex align-items-center gap-2 overflow-hidden';
             if (proto) left.appendChild(createSwatchSvg(proto, 20, 14));
             const title = document.createElement('span');
             title.className = 'text-truncate';
-            title.textContent = b.text ? `${proto ? proto.name : b.component} (${b.text})` : (proto ? proto.name : b.component);
+            title.textContent = b.text
+                ? `${proto ? proto.name : b.component} (${b.text})`
+                : (proto ? proto.name : b.component);
             left.appendChild(title);
 
             const right = document.createElement('span');
@@ -495,55 +639,83 @@
 
             row.append(left, right);
             row.addEventListener('click', () => {
+                state.activeView = view;
                 state.selectedIndex = idx;
                 setTool('select');
                 renderAll();
             });
-            list.appendChild(row);
+            listEl.appendChild(row);
         }
     }
 
-    function renderTestParamsBar() {
-        const container = $('ps-test-params-row');
-        container.innerHTML = '';
+    function renderLayersList() {
+        const faceCount = (state.blocks.face || []).length;
+        const sandCount = (state.blocks.sandwich || []).length;
+        byId('ps-layers-total-count').textContent = String(faceCount + sandCount);
+
+        renderLayerSection('face', byId('ps-layers-face-list'), byId('ps-layers-face-count'), byId('ps-layers-face-hdr'));
+        renderLayerSection('sandwich', byId('ps-layers-sandwich-list'), byId('ps-layers-sandwich-count'), byId('ps-layers-sandwich-hdr'));
+    }
+
+    function setSideTab(tabName) {
+        state.activeSideTab = tabName;
+        const tabs = [
+            ['props', 'ps-tab-btn-props', 'ps-tab-pane-props'],
+            ['layers', 'ps-tab-btn-layers', 'ps-tab-pane-layers'],
+            ['json', 'ps-tab-btn-json', 'ps-tab-pane-json'],
+        ];
+        for (const [key, btnId, paneId] of tabs) {
+            const active = key === tabName;
+            const btn = byId(btnId);
+            const pane = byId(paneId);
+            if (btn) {
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', String(active));
+            }
+            if (pane) pane.classList.toggle('d-none', !active);
+        }
+
+        const copyBtn = byId('ps-btn-copy-json');
+        if (copyBtn) copyBtn.classList.toggle('d-none', tabName !== 'json');
+
+        const blocks = state.blocks[state.activeView] || [];
+        const hasSel = state.selectedIndex !== null && Boolean(blocks[state.selectedIndex]);
+        const actionsEl = byId('ps-block-actions');
+        if (actionsEl) actionsEl.classList.toggle('d-none', !(tabName === 'props' && hasSel));
+    }
+
+    // ---------- Parameters Table ----------
+    function renderTestParamsTable() {
         const linked = state.customizers.find((c) => state.customizerIds.includes(c.id));
         const metaMap = {};
-        if (linked) {
+        if (linked && linked.params) {
             for (const prm of linked.params) metaMap[prm.key] = prm.label;
         }
 
-        for (const key of ['p1', 'p2', 'p3', 'p4', 'p5']) {
-            const col = document.createElement('div');
-            col.className = 'col-6 col-md-4 col-xl';
-            const labelText = metaMap[key] ? `${key} (${metaMap[key]})` : key;
-            col.innerHTML = `
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                    <label class="small text-truncate mb-0 fw-semibold" title="${escapeHtml(labelText)}" style="font-size:0.72rem;">${escapeHtml(labelText)}</label>
-                    <input type="checkbox" class="form-check-input m-0" data-custom-flag="${key}" title="סמן כערך ששונה בהזמנה (טקסט אדום)" ${state.testParams.customFlags[key] ? 'checked' : ''}>
-                </div>
-                <input type="number" step="any" class="form-control form-control-sm font-monospace" data-test-param="${key}" value="${state.testParams[key]}">
-            `;
-            container.appendChild(col);
-        }
+        const inpH = byId('ps-test-H');
+        const inpW = byId('ps-test-W');
+        if (inpH && document.activeElement !== inpH) inpH.value = String(state.testParams.H);
+        if (inpW && document.activeElement !== inpW) inpW.value = String(state.testParams.W);
 
-        container.querySelectorAll('[data-test-param]').forEach((inp) => {
-            inp.addEventListener('input', () => {
-                const v = parseFloat(inp.value);
-                state.testParams[inp.dataset.testParam] = Number.isFinite(v) ? v : 0;
-                renderCanvases();
-            });
-        });
-        container.querySelectorAll('[data-custom-flag]').forEach((cb) => {
-            cb.addEventListener('change', () => {
-                state.testParams.customFlags[cb.dataset.customFlag] = cb.checked;
-                renderCanvases();
-            });
-        });
+        for (const key of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+            const th = byId(`ps-th-${key}`);
+            if (th) {
+                const label = metaMap[key] || '';
+                th.title = label ? `${key}: ${label}` : key;
+                th.innerHTML = label
+                    ? `${key}<div class="text-muted fw-normal text-truncate" style="font-size:0.65rem;" dir="rtl">${escapeHtml(label)}</div>`
+                    : key;
+            }
+            const inp = byId(`ps-test-${key}`);
+            if (inp && document.activeElement !== inp) {
+                inp.value = String(state.testParams[key]);
+            }
+        }
     }
 
     // ---------- SVG Canvas Rendering ----------
     function appendSvgBlock(parent, block, opts = {}) {
-        const v = resolveBlockVisual(block);
+        const v = resolveBlockVisual(block, opts.paramsOverride || null);
         const g = svgEl('g', {
             class: opts.interactive ? 'ps-svg-block' : '',
             'data-block-idx': opts.interactive ? opts.idx : null,
@@ -551,17 +723,35 @@
             'pointer-events': opts.interactive ? null : 'none',
         });
 
+        let fillRef = v.fillColor;
         if (v.fillType === 'PATTERN' && v.patternId) {
+            const srcPat = getGlobalDefs().querySelector(`#${CSS.escape(v.patternId)}`);
+            if (srcPat) {
+                const localPat = /** @type {SVGPatternElement} */ (srcPat.cloneNode(true));
+                const localId = `${v.patternId}_u${++localPatternSeq}`;
+                localPat.setAttribute('id', localId);
+                if (localPat.getAttribute('patternUnits') === 'userSpaceOnUse') {
+                    localPat.setAttribute('patternTransform', `translate(${v.x}, ${v.y})`);
+                }
+                const localDefs = svgEl('defs');
+                localDefs.appendChild(localPat);
+                g.appendChild(localDefs);
+                fillRef = `url(#${localId})`;
+            }
+        }
+
+        if (v.fillType === 'PATTERN' && fillRef !== v.fillColor) {
             g.appendChild(svgEl('rect', {
                 x: v.x, y: v.y, width: v.w, height: v.h,
                 fill: v.fillColor, opacity: v.opacity,
             }));
             g.appendChild(svgEl('rect', {
                 x: v.x, y: v.y, width: v.w, height: v.h,
-                fill: `url(#${v.patternId})`,
+                fill: fillRef,
                 stroke: v.borderColor,
                 'stroke-width': v.borderWidth,
                 'stroke-dasharray': v.borderDasharray || null,
+                opacity: v.opacity,
             }));
         } else {
             g.appendChild(svgEl('rect', {
@@ -601,7 +791,6 @@
             for (let y = 10; y < 200; y += 10) {
                 g.appendChild(svgEl('line', {x1: 0, y1: y, x2: 100, y2: y, stroke: '#eef2f1', 'stroke-width': 0.4}));
             }
-            // Направляющая контура стандартной двери (0..80 × 0..200)
             g.appendChild(svgEl('rect', {
                 x: 0, y: 0, width: 80, height: 200,
                 fill: 'none', stroke: '#94a3b8', 'stroke-width': 0.6, 'stroke-dasharray': '3,2',
@@ -613,7 +802,6 @@
             for (let y = 10; y < 80; y += 10) {
                 g.appendChild(svgEl('line', {x1: 0, y1: y, x2: 450, y2: y, stroke: '#eef2f1', 'stroke-width': 0.5}));
             }
-            // Зона сечения сэндвича (68..398 × 10..70)
             g.appendChild(svgEl('rect', {
                 x: 68, y: 10, width: 330, height: 60,
                 fill: 'none', stroke: '#94a3b8', 'stroke-width': 0.7, 'stroke-dasharray': '4,3',
@@ -680,7 +868,7 @@
 
             renderGuides(svg, view);
 
-            // 1. Полупрозрачная подложка из выбранных базовых пресетов
+            // 1. Фоновая подложка
             const overlayBlocks = [];
             for (const oid of state.overlayPresetIds) {
                 const op = state.presets.find((p) => p.id === oid);
@@ -694,7 +882,7 @@
                 appendSvgBlock(svg, ob, {interactive: false, overlayOpacity: 0.32});
             }
 
-            // 2. Блоки редактируемого пресета
+            // 2. Блоки активного пресета
             const blocks = state.blocks[view] || [];
             const sorted = blocks.map((b, idx) => ({b, idx}))
                 .sort((a, b) => Number(a.b.order ?? 10) - Number(b.b.order ?? 10));
@@ -703,12 +891,12 @@
                 appendSvgBlock(svg, b, {interactive: true, idx});
             }
 
-            // 3. Рамка выделения и ручки
+            // 3. Рамка выделения
             if (state.activeView === view && state.selectedIndex !== null && blocks[state.selectedIndex]) {
                 renderSelectionOverlay(svg, view, blocks[state.selectedIndex]);
             }
 
-            // 4. Черновой прямоугольник в процессе рисования
+            // 4. Черновик прямоугольника при рисовании
             if (state.drag && state.drag.type === 'draw' && state.drag.view === view) {
                 const {x, y, w, h} = state.drag.previewRect;
                 svg.appendChild(svgEl('rect', {
@@ -722,35 +910,41 @@
             }
         }
 
-        $('ps-json-preview').textContent = JSON.stringify(state.blocks, null, 2);
+        byId('ps-json-preview').textContent = JSON.stringify(state.blocks, null, 2);
     }
 
     // ---------- Inspector ----------
     function renderInspector() {
         const blocks = state.blocks[state.activeView] || [];
         const b = state.selectedIndex !== null ? blocks[state.selectedIndex] : null;
+        const hasSel = Boolean(b);
 
-        $('ps-inspector-empty').classList.toggle('d-none', Boolean(b));
-        $('ps-inspector-form').classList.toggle('d-none', !b);
-        $('ps-block-actions').classList.toggle('d-none', !b);
+        byId('ps-inspector-empty').classList.toggle('d-none', hasSel);
+        byId('ps-inspector-form').classList.toggle('d-none', !hasSel);
+        byId('ps-block-actions').classList.toggle('d-none', !(hasSel && state.activeSideTab === 'props'));
+
+        const dupMenuBtn = byId('ps-menu-dup-block');
+        const delMenuBtn = byId('ps-menu-del-block');
+        if (dupMenuBtn) dupMenuBtn.disabled = !hasSel;
+        if (delMenuBtn) delMenuBtn.disabled = !hasSel;
 
         if (!b) return;
 
-        $('ps-f-component').value = b.component || '';
-        $('ps-f-x').value = b.x ?? 0;
-        $('ps-f-y').value = b.y ?? 0;
-        $('ps-f-w').value = b.w ?? 0;
-        $('ps-f-h').value = b.h ?? 0;
-        $('ps-f-order').value = b.order ?? 10;
-        $('ps-f-font-size').value = b.font_size ?? '';
-        $('ps-f-text').value = b.text || '';
-        $('ps-f-text-x').value = b.text_x ?? '';
-        $('ps-f-text-y').value = b.text_y ?? '';
-        $('ps-f-fill-color').value = b.fill_color || '';
-        $('ps-f-text-color').value = b.text_color || '';
-        $('ps-f-border-color').value = b.border_color || '';
-        $('ps-f-border-width').value = b.border_width ?? '';
-        $('ps-f-opacity').value = b.opacity ?? '';
+        byId('ps-f-component').value = b.component || '';
+        byId('ps-f-x').value = b.x ?? 0;
+        byId('ps-f-y').value = b.y ?? 0;
+        byId('ps-f-w').value = b.w ?? 0;
+        byId('ps-f-h').value = b.h ?? 0;
+        byId('ps-f-order').value = b.order ?? 10;
+        byId('ps-f-font-size').value = b.font_size ?? '';
+        byId('ps-f-text').value = b.text || '';
+        byId('ps-f-text-x').value = b.text_x ?? '';
+        byId('ps-f-text-y').value = b.text_y ?? '';
+        byId('ps-f-fill-color').value = b.fill_color || '';
+        byId('ps-f-text-color').value = b.text_color || '';
+        byId('ps-f-border-color').value = b.border_color || '';
+        byId('ps-f-border-width').value = b.border_width ?? '';
+        byId('ps-f-opacity').value = b.opacity ?? '';
 
         for (const field of ['x', 'y', 'w', 'h']) {
             const badge = document.querySelector(`[data-fx-for="${field}"]`);
@@ -760,20 +954,515 @@
 
     function setTool(tool) {
         state.tool = tool;
-        $('ps-tool-select').className = 'btn ' + (tool === 'select' ? 'btn-primary' : 'btn-outline-primary');
-        $('ps-tool-draw').className = 'btn ' + (tool === 'draw' ? 'btn-primary' : 'btn-outline-primary');
+        const badge = byId('ps-draw-mode-badge');
+        const label = byId('ps-draw-mode-label');
+        if (badge && label) {
+            const isDraw = tool === 'draw';
+            badge.classList.toggle('d-none', !isDraw);
+            if (isDraw) {
+                const proto = getProto(state.activeProtoCode);
+                label.textContent = `ציור: ${proto ? proto.name : state.activeProtoCode}`;
+            }
+        }
+        renderPrototypesList();
         renderCanvases();
     }
 
+    function renderGridSnapMenu() {
+        const snapLabel = byId('ps-settings-snap-label');
+        if (snapLabel) {
+            snapLabel.textContent = state.gridSnap > 0 ? String(state.gridSnap) : 'חופשי';
+        }
+        document.querySelectorAll('[data-snap-check]').forEach((icon) => {
+            const val = Number(icon.dataset.snapCheck);
+            icon.classList.toggle('d-none', val !== state.gridSnap);
+        });
+    }
+
     function renderAll() {
-        renderPresetSelect();
+        renderDocumentHeader();
         renderOverlayMenu();
-        renderCustomizerMenu();
         renderPrototypesList();
         renderLayersList();
-        renderTestParamsBar();
+        renderTestParamsTable();
         renderCanvases();
         renderInspector();
+    }
+
+    // ---------- Open Preset Library Modal ----------
+    function createPresetThumbSvg(blocks, view) {
+        const isFace = view === 'face';
+        const svg = svgEl('svg', {
+            viewBox: isFace ? '0 0 100 200' : '0 0 450 80',
+            width: isFace ? 36 : 135,
+            height: isFace ? 72 : 26,
+            class: 'border bg-white flex-shrink-0',
+        });
+
+        if (isFace) {
+            svg.appendChild(svgEl('rect', {
+                x: 0, y: 0, width: 80, height: 200,
+                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.2, 'stroke-dasharray': '4,3',
+            }));
+        } else {
+            svg.appendChild(svgEl('rect', {
+                x: 68, y: 10, width: 330, height: 60,
+                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.5, 'stroke-dasharray': '5,4',
+            }));
+        }
+
+        const sorted = [...(blocks || [])].sort((a, b) => Number(a.order ?? 10) - Number(b.order ?? 10));
+        for (const b of sorted) {
+            appendSvgBlock(svg, b, {interactive: false, paramsOverride: THUMB_PARAMS});
+        }
+        return svg;
+    }
+
+    /**
+     * @param {StudioPreset} p
+     * @param {string} kind
+     */
+    function matchesPresetKind(p, kind) {
+        const hasBom = Boolean(p.bom_usages && p.bom_usages.length);
+        const hasCmz = Boolean(p.customizer_ids && p.customizer_ids.length);
+        if (kind === 'all') return true;
+        if (kind === 'bom') return hasBom;
+        if (kind === 'customizer') return hasCmz;
+        if (kind === 'unlinked') return !hasBom && !hasCmz;
+        return true;
+    }
+
+    function renderOpenPresetModal() {
+        for (const kind of ['all', 'bom', 'customizer', 'unlinked']) {
+            const cnt = state.presets.filter((p) => matchesPresetKind(p, kind)).length;
+            const badge = document.querySelector(`[data-count-kind="${kind}"]`);
+            if (badge) badge.textContent = String(cnt);
+        }
+
+        document.querySelectorAll('#ps-open-tabs [data-filter-kind]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.filterKind === state.openFilterKind);
+        });
+
+        const slotsBar = byId('ps-open-bom-slots');
+        if (state.openFilterKind === 'bom') {
+            slotsBar.classList.remove('d-none');
+            slotsBar.innerHTML = '<span class="small text-muted fw-semibold me-1">רכיב במפרט:</span>';
+            const slotOptions = [{key: 'all', label: 'הכל'}, ...state.bomSlotsMeta];
+            for (const sl of slotOptions) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-sm py-0 px-2 ' + (
+                    state.openFilterBomSlot === sl.key ? 'btn-primary' : 'btn-outline-secondary'
+                );
+                btn.textContent = sl.label;
+                btn.addEventListener('click', () => {
+                    state.openFilterBomSlot = sl.key;
+                    renderOpenPresetModal();
+                });
+                slotsBar.appendChild(btn);
+            }
+        } else {
+            slotsBar.classList.add('d-none');
+        }
+
+        const q = state.openSearch.trim().toLowerCase();
+        const filtered = state.presets.filter((p) => {
+            if (!matchesPresetKind(p, state.openFilterKind)) return false;
+            if (state.openFilterKind === 'bom' && state.openFilterBomSlot !== 'all') {
+                const hasSlot = (p.bom_slots || []).some((s) => s.key === state.openFilterBomSlot);
+                if (!hasSlot) return false;
+            }
+            if (q) {
+                const cmzNames = (p.customizer_ids || []).map(getCustomizerName).join(' ');
+                const bomNames = (p.bom_usages || []).map((u) => `${u.product_name} ${u.slot_label}`).join(' ');
+                const haystack = `${p.name} ${p.description || ''} ${cmzNames} ${bomNames}`.toLowerCase();
+                if (!haystack.includes(q)) return false;
+            }
+            return true;
+        });
+
+        const grid = byId('ps-open-grid');
+        const emptyEl = byId('ps-open-empty');
+        grid.innerHTML = '';
+        emptyEl.classList.toggle('d-none', filtered.length > 0);
+
+        for (const p of filtered) {
+            const col = document.createElement('div');
+            col.className = 'col-12 col-sm-6 col-lg-4';
+
+            const card = document.createElement('div');
+            card.className = 'ps-preset-card' + (p.id === state.currentPresetId ? ' current' : '');
+
+            const thumbs = document.createElement('div');
+            thumbs.className = 'ps-preset-thumbs';
+            thumbs.setAttribute('dir', 'ltr');
+            const faceBlocks = (p.blocks_config && p.blocks_config.face) || [];
+            const sandBlocks = (p.blocks_config && p.blocks_config.sandwich) || [];
+            thumbs.append(
+                createPresetThumbSvg(faceBlocks, 'face'),
+                createPresetThumbSvg(sandBlocks, 'sandwich')
+            );
+
+            const header = document.createElement('div');
+            header.className = 'd-flex align-items-start justify-content-between gap-2';
+            header.innerHTML = `
+                <div class="fw-bold small text-truncate" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
+                ${p.id === state.currentPresetId
+                ? '<span class="badge text-bg-primary flex-shrink-0">פתוח</span>'
+                : `<span class="badge text-bg-light border text-muted flex-shrink-0">${faceBlocks.length + sandBlocks.length} בלוקים</span>`}
+            `;
+
+            const badges = document.createElement('div');
+            badges.className = 'd-flex flex-wrap gap-1';
+
+            if (p.bom_slots && p.bom_slots.length) {
+                const uniqueProducts = [...new Set((p.bom_usages || []).map((u) => u.product_name))];
+                const b = document.createElement('span');
+                b.className = 'badge text-bg-info bg-opacity-25 text-dark border fw-normal';
+                b.title = uniqueProducts.join(', ');
+                b.textContent = `BOM: ${p.bom_slots.map((s) => s.label).join(', ')} (${uniqueProducts.length})`;
+                badges.appendChild(b);
+            }
+            if (p.customizer_ids && p.customizer_ids.length) {
+                const names = p.customizer_ids.map(getCustomizerName).filter(Boolean);
+                const b = document.createElement('span');
+                b.className = 'badge text-bg-primary bg-opacity-10 text-primary border fw-normal text-truncate';
+                b.style.maxWidth = '100%';
+                b.title = names.join(', ');
+                b.textContent = `קסטומייזר: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`;
+                badges.appendChild(b);
+            }
+            if ((!p.bom_slots || !p.bom_slots.length) && (!p.customizer_ids || !p.customizer_ids.length)) {
+                const b = document.createElement('span');
+                b.className = 'badge text-bg-light text-muted border fw-normal';
+                b.textContent = 'ללא שיוך';
+                badges.appendChild(b);
+            }
+
+            card.append(thumbs, header);
+            if (p.description) {
+                const desc = document.createElement('div');
+                desc.className = 'text-muted text-truncate';
+                desc.style.fontSize = '0.74rem';
+                desc.textContent = p.description;
+                card.appendChild(desc);
+            }
+            card.appendChild(badges);
+
+            card.addEventListener('click', () => {
+                if (p.id !== state.currentPresetId && !confirmDiscardIfDirty()) return;
+                loadPresetById(p.id);
+                hideModalById('psOpenPresetModal');
+                setStatus(`נטען פריסט "${p.name}".`);
+            });
+
+            col.appendChild(card);
+            grid.appendChild(col);
+        }
+    }
+
+    function openPresetLibraryModal() {
+        renderOpenPresetModal();
+        if (showModalById('psOpenPresetModal')) {
+            setTimeout(() => byId('ps-open-search')?.focus(), 180);
+        }
+    }
+
+    function initOpenPresetModal() {
+        document.querySelectorAll('#ps-open-tabs [data-filter-kind]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.openFilterKind = btn.dataset.filterKind;
+                state.openFilterBomSlot = 'all';
+                renderOpenPresetModal();
+            });
+        });
+
+        byId('ps-open-search').addEventListener('input', (e) => {
+            state.openSearch = e.target.value;
+            renderOpenPresetModal();
+        });
+
+        byId('ps-open-btn-new').addEventListener('click', () => {
+            if (!confirmDiscardIfDirty()) return;
+            startNewPreset();
+            hideModalById('psOpenPresetModal');
+        });
+    }
+
+    // ---------- Save / Save As / Properties Modal ----------
+    function renderSaveCustomizerList() {
+        const list = byId('ps-s-cmz-list');
+        const q = state.saveCmzSearch.trim().toLowerCase();
+        list.innerHTML = '';
+
+        const ownerByCmz = {};
+        const effectiveId = state.saveModalMode === 'save-as' ? null : state.currentPresetId;
+        for (const pr of state.presets) {
+            if (pr.id === effectiveId) continue;
+            for (const cid of (pr.customizer_ids || [])) {
+                ownerByCmz[cid] = pr.name;
+            }
+        }
+
+        let visible = 0;
+        for (const c of state.customizers) {
+            if (q && !c.name.toLowerCase().includes(q) && !String(c.code || '').toLowerCase().includes(q)) {
+                continue;
+            }
+            visible++;
+            const checked = state.saveDraftCustomizerIds.includes(c.id);
+            const otherOwner = ownerByCmz[c.id];
+
+            const label = document.createElement('label');
+            label.className = 'd-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded small';
+            label.style.cursor = 'pointer';
+            if (checked) label.style.background = '#eef6f7';
+
+            const left = document.createElement('div');
+            left.className = 'd-flex align-items-center gap-2 overflow-hidden';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input m-0 flex-shrink-0';
+            cb.checked = checked;
+            cb.addEventListener('change', () => {
+                if (cb.checked) {
+                    if (!state.saveDraftCustomizerIds.includes(c.id)) state.saveDraftCustomizerIds.push(c.id);
+                } else {
+                    state.saveDraftCustomizerIds = state.saveDraftCustomizerIds.filter((id) => id !== c.id);
+                }
+                byId('ps-s-cmz-count').textContent = String(state.saveDraftCustomizerIds.length);
+                label.style.background = cb.checked ? '#eef6f7' : '';
+            });
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'text-truncate';
+            nameSpan.textContent = c.name;
+            left.append(cb, nameSpan);
+
+            label.appendChild(left);
+            if (otherOwner) {
+                const tag = document.createElement('span');
+                tag.className = 'badge text-bg-light border text-muted fw-normal flex-shrink-0';
+                tag.style.fontSize = '0.68rem';
+                tag.title = `כרגע משויך לפריסט: ${otherOwner}`;
+                tag.textContent = otherOwner;
+                label.appendChild(tag);
+            }
+            list.appendChild(label);
+        }
+
+        if (!visible) {
+            list.innerHTML = '<div class="text-muted small text-center py-2">לא נמצאו קסטומייזרים</div>';
+        }
+        byId('ps-s-cmz-count').textContent = String(state.saveDraftCustomizerIds.length);
+    }
+
+    function openSaveModal(mode = 'save') {
+        state.saveModalMode = mode; // 'save' | 'save-as' | 'edit-meta'
+        state.saveCmzSearch = '';
+        byId('ps-s-cmz-search').value = '';
+        byId('ps-s-error').classList.add('d-none');
+
+        const hintEl = byId('ps-save-mode-hint');
+        const bomSection = byId('ps-s-bom-section');
+        const bomList = byId('ps-s-bom-list');
+        const currentObj = getCurrentPresetObj();
+
+        if (mode === 'save-as') {
+            byId('psSavePresetModalTitle').textContent = 'שמור פריסט בשם חדש';
+            byId('ps-s-name').value = state.name ? `${state.name} (עותק)` : '';
+            byId('ps-s-desc').value = state.description || '';
+            state.saveDraftCustomizerIds = [];
+            hintEl.textContent = 'יישמר כפריסט חדש ונפרד. הפריסט המקורי לא ישתנה.';
+            hintEl.classList.remove('d-none');
+            bomSection.classList.add('d-none');
+        } else {
+            byId('psSavePresetModalTitle').textContent = state.currentPresetId !== null
+                ? 'מאפייני פריסט ושיוכים'
+                : 'שמירת פריסט חדש';
+            byId('ps-s-name').value = state.name || '';
+            byId('ps-s-desc').value = state.description || '';
+            state.saveDraftCustomizerIds = [...state.customizerIds];
+            hintEl.classList.add('d-none');
+
+            if (currentObj && currentObj.bom_usages && currentObj.bom_usages.length) {
+                bomSection.classList.remove('d-none');
+                bomList.innerHTML = '';
+                for (const u of currentObj.bom_usages) {
+                    const badge = document.createElement('span');
+                    badge.className = 'badge text-bg-light border text-dark fw-normal';
+                    badge.textContent = `${u.product_name} · ${u.slot_label}`;
+                    bomList.appendChild(badge);
+                }
+            } else {
+                bomSection.classList.add('d-none');
+            }
+        }
+
+        renderSaveCustomizerList();
+        if (showModalById('psSavePresetModal')) {
+            setTimeout(() => {
+                const inp = byId('ps-s-name');
+                if (inp) {
+                    inp.focus();
+                    inp.select();
+                }
+            }, 180);
+        }
+    }
+
+    async function performSavePreset({presetId, name, description, customizerIds, fromModal = false}) {
+        const cleanName = String(name || '').trim();
+        const errEl = byId('ps-s-error');
+        if (fromModal) errEl.classList.add('d-none');
+
+        if (!cleanName) {
+            if (fromModal) {
+                errEl.textContent = 'יש להזין שם לפריסט.';
+                errEl.classList.remove('d-none');
+                byId('ps-s-name').focus();
+            } else {
+                openSaveModal('save');
+            }
+            return false;
+        }
+
+        const payload = {
+            id: presetId,
+            name: cleanName,
+            description: String(description || '').trim(),
+            blocks_config: state.blocks,
+            customizer_ids: customizerIds,
+        };
+
+        const confirmBtn = byId('ps-btn-confirm-save');
+        if (fromModal && confirmBtn) confirmBtn.disabled = true;
+
+        try {
+            const resp = await fetch(SAVE_PRESET_URL, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN},
+                body: JSON.stringify(payload),
+            });
+            /** @type {{ok: boolean, error?: string, preset?: StudioPreset}} */
+            const data = await resp.json();
+            if (!resp.ok || !data.ok || !data.preset) {
+                const msg = data.error || 'שגיאה בשמירת הפריסט.';
+                if (fromModal) {
+                    errEl.textContent = msg;
+                    errEl.classList.remove('d-none');
+                } else {
+                    setStatus(msg, true);
+                }
+                return false;
+            }
+
+            const saved = data.preset;
+            const linkedSet = new Set(saved.customizer_ids || []);
+            for (const pr of state.presets) {
+                if (pr.id !== saved.id && pr.customizer_ids) {
+                    pr.customizer_ids = pr.customizer_ids.filter((cid) => !linkedSet.has(cid));
+                }
+            }
+
+            const idx = state.presets.findIndex((p) => p.id === saved.id);
+            if (idx >= 0) state.presets[idx] = saved;
+            else state.presets.push(saved);
+            state.presets.sort((a, b) => a.name.localeCompare(b.name, 'he'));
+
+            state.currentPresetId = saved.id;
+            state.name = saved.name;
+            state.description = saved.description || '';
+            state.blocks = deepClone(saved.blocks_config || {face: [], sandwich: []});
+            state.customizerIds = [...(saved.customizer_ids || [])];
+            state.overlayPresetIds.delete(saved.id);
+            setDirty(false);
+            syncTestParamsFromLinkedCustomizer();
+
+            if (fromModal) hideModalById('psSavePresetModal');
+            renderAll();
+            setStatus(`הפריסט "${saved.name}" נשמר בהצלחה.`);
+            return true;
+        } catch {
+            const msg = 'שגיאת תקשורת עם השרת.';
+            if (fromModal) {
+                errEl.textContent = msg;
+                errEl.classList.remove('d-none');
+            } else {
+                setStatus(msg, true);
+            }
+            return false;
+        } finally {
+            if (fromModal && confirmBtn) confirmBtn.disabled = false;
+        }
+    }
+
+    function handleQuickSave() {
+        if (state.currentPresetId !== null && state.name.trim()) {
+            void performSavePreset({
+                presetId: state.currentPresetId,
+                name: state.name,
+                description: state.description,
+                customizerIds: state.customizerIds,
+                fromModal: false,
+            });
+        } else {
+            openSaveModal('save');
+        }
+    }
+
+    function confirmSaveFromModal() {
+        const targetId = state.saveModalMode === 'save-as' ? null : state.currentPresetId;
+        void performSavePreset({
+            presetId: targetId,
+            name: byId('ps-s-name').value,
+            description: byId('ps-s-desc').value,
+            customizerIds: [...state.saveDraftCustomizerIds],
+            fromModal: true,
+        });
+    }
+
+    function initSavePresetModal() {
+        byId('ps-s-cmz-search').addEventListener('input', (e) => {
+            state.saveCmzSearch = e.target.value;
+            renderSaveCustomizerList();
+        });
+
+        byId('ps-btn-confirm-save').addEventListener('click', confirmSaveFromModal);
+
+        for (const id of ['ps-s-name', 'ps-s-desc']) {
+            byId(id).addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmSaveFromModal();
+                }
+            });
+        }
+    }
+
+    async function deleteCurrentPreset() {
+        if (state.currentPresetId === null) return;
+        if (!window.confirm(`למחוק לצמיתות את הפריסט "${state.name}"?`)) return;
+
+        const deletedId = state.currentPresetId;
+        const url = DELETE_PRESET_URL_TPL.replace('999999', String(deletedId));
+        try {
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: {'X-CSRFToken': CSRF_TOKEN},
+            });
+            /** @type {{ok: boolean}} */
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+                setStatus('לא ניתן למחוק את הפריסט.', true);
+                return;
+            }
+            state.presets = state.presets.filter((p) => p.id !== deletedId);
+            state.overlayPresetIds.delete(deletedId);
+            startNewPreset();
+            setStatus('הפריסט נמחק.');
+        } catch {
+            setStatus('שגיאת תקשורת עם השרת.', true);
+        }
     }
 
     // ---------- Canvas Pointer Interaction ----------
@@ -858,6 +1547,7 @@
                     pointerId: e.pointerId,
                 };
                 renderAll();
+                setSideTab('props');
                 return;
             }
 
@@ -869,7 +1559,7 @@
 
         svg.addEventListener('pointermove', (e) => {
             const pt = clientToSvg(svg, e.clientX, e.clientY);
-            $('ps-cursor-coords').textContent = `X: ${Math.round(pt.x)} , Y: ${Math.round(pt.y)}`;
+            byId('ps-cursor-coords').textContent = `X: ${Math.round(pt.x)} , Y: ${Math.round(pt.y)}`;
 
             if (!state.drag || state.drag.view !== view) return;
             const d = state.drag;
@@ -964,12 +1654,13 @@
                     setDirty(true);
                     setTool('select');
                     renderAll();
+                    setSideTab('props');
                 } else {
                     renderCanvases();
                 }
             } else if (d.type === 'move' && !d.moved) {
                 state.history.pop();
-                $('ps-btn-undo').disabled = state.history.length === 0;
+                byId('ps-btn-undo').disabled = state.history.length === 0;
             }
         });
     }
@@ -992,7 +1683,7 @@
             return !isNaN(Number(s)) ? Number(s) : s;
         };
 
-        $('ps-f-component').addEventListener('change', (e) => {
+        byId('ps-f-component').addEventListener('change', (e) => {
             pushHistory();
             updateSelected((b) => {
                 b.component = e.target.value;
@@ -1000,7 +1691,7 @@
         });
 
         for (const key of ['x', 'y', 'w', 'h']) {
-            const inp = $('ps-f-' + key);
+            const inp = byId('ps-f-' + key);
             inp.addEventListener('focus', () => {
                 state.lastFormulaInput = inp;
             });
@@ -1011,20 +1702,20 @@
             });
         }
 
-        $('ps-f-order').addEventListener('input', (e) => {
+        byId('ps-f-order').addEventListener('input', (e) => {
             updateSelected((b) => {
                 b.order = Number(e.target.value || 10);
             }, true);
         });
 
-        $('ps-f-font-size').addEventListener('input', (e) => {
+        byId('ps-f-font-size').addEventListener('input', (e) => {
             updateSelected((b) => {
                 if (e.target.value === '') delete b.font_size;
                 else b.font_size = Number(e.target.value);
             });
         });
 
-        $('ps-f-text').addEventListener('input', (e) => {
+        byId('ps-f-text').addEventListener('input', (e) => {
             updateSelected((b) => {
                 if (e.target.value) b.text = e.target.value;
                 else delete b.text;
@@ -1032,7 +1723,7 @@
         });
 
         for (const coord of ['text_x', 'text_y']) {
-            const inp = $('ps-f-' + coord.replace('_', '-'));
+            const inp = byId('ps-f-' + coord.replace('_', '-'));
             inp.addEventListener('focus', () => {
                 state.lastFormulaInput = inp;
             });
@@ -1045,7 +1736,7 @@
             });
         }
 
-        $('ps-btn-reset-text-pos').addEventListener('click', () => {
+        byId('ps-btn-reset-text-pos').addEventListener('click', () => {
             pushHistory();
             updateSelected((b) => {
                 delete b.text_x;
@@ -1059,7 +1750,7 @@
             ['ps-f-border-color', 'border_color'],
         ];
         for (const [id, key] of optStrMap) {
-            $(id).addEventListener('input', (e) => {
+            byId(id).addEventListener('input', (e) => {
                 updateSelected((b) => {
                     const v = e.target.value.trim();
                     if (v) b[key] = v;
@@ -1069,7 +1760,7 @@
         }
 
         for (const [id, key] of [['ps-f-border-width', 'border_width'], ['ps-f-opacity', 'opacity']]) {
-            $(id).addEventListener('input', (e) => {
+            byId(id).addEventListener('input', (e) => {
                 updateSelected((b) => {
                     if (e.target.value === '') delete b[key];
                     else b[key] = Number(e.target.value);
@@ -1079,7 +1770,7 @@
 
         document.querySelectorAll('[data-insert-var]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const target = state.lastFormulaInput || $('ps-f-h');
+                const target = state.lastFormulaInput || byId('ps-f-h');
                 const v = btn.dataset.insertVar;
                 const pos = target.selectionStart ?? target.value.length;
                 target.value = target.value.slice(0, pos) + v + target.value.slice(target.selectionEnd ?? pos);
@@ -1090,7 +1781,7 @@
 
         document.querySelectorAll('[data-insert-text]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const target = $('ps-f-text');
+                const target = byId('ps-f-text');
                 const v = btn.dataset.insertText;
                 const pos = target.selectionStart ?? target.value.length;
                 target.value = target.value.slice(0, pos) + v + target.value.slice(target.selectionEnd ?? pos);
@@ -1099,10 +1790,10 @@
             });
         });
 
-        $('ps-btn-dup-block').addEventListener('click', duplicateSelectedBlock);
-        $('ps-btn-del-block').addEventListener('click', deleteSelectedBlock);
-        $('ps-btn-edit-selected-proto').addEventListener('click', () => {
-            const p = getProto($('ps-f-component').value);
+        byId('ps-btn-dup-block').addEventListener('click', duplicateSelectedBlock);
+        byId('ps-btn-del-block').addEventListener('click', deleteSelectedBlock);
+        byId('ps-btn-edit-selected-proto').addEventListener('click', () => {
+            const p = getProto(byId('ps-f-component').value);
             if (p) openProtoModal(p);
         });
     }
@@ -1131,63 +1822,57 @@
     }
 
     // ---------- Prototype Modal ----------
-    let protoModal = null;
-
     function initProtoModal() {
-        const modalEl = $('psProtoModal');
-        if (window.bootstrap) {
-            protoModal = new window.bootstrap.Modal(modalEl);
-        }
-
         const previewInputs = [
             'ps-p-fill-type', 'ps-p-pattern-svg', 'ps-p-fill-color',
             'ps-p-border-color', 'ps-p-text-color', 'ps-p-border-width',
             'ps-p-opacity', 'ps-p-font-size', 'ps-p-name',
         ];
         for (const id of previewInputs) {
-            const el = $(id);
+            const el = byId(id);
             if (!el) continue;
             el.addEventListener('input', updateProtoPreview);
             el.addEventListener('change', updateProtoPreview);
         }
 
-        $('ps-btn-new-proto').addEventListener('click', () => openProtoModal(null));
-        $('ps-btn-save-proto').addEventListener('click', savePrototype);
+        byId('ps-btn-new-proto').addEventListener('click', () => openProtoModal(null));
+        byId('ps-btn-save-proto').addEventListener('click', savePrototype);
     }
 
+    /** @param {StudioPrototype|null} proto */
     function openProtoModal(proto) {
-        $('ps-p-error').classList.add('d-none');
-        $('psProtoModalTitle').textContent = proto ? `עריכת חומר: ${proto.name}` : 'חומר (אב טיפוס) חדש';
-        $('ps-p-id').value = proto ? String(proto.id) : '';
-        $('ps-p-name').value = proto ? proto.name : '';
-        $('ps-p-code').value = proto ? proto.code : '';
-        $('ps-p-fill-type').value = proto ? proto.fill_type : 'SOLID';
-        $('ps-p-pattern-svg').value = proto ? (proto.pattern_svg || '') : '';
-        $('ps-p-fill-color').value = proto ? proto.fill_color : '#fab005';
-        $('ps-p-border-color').value = proto ? proto.border_color : '#000000';
-        $('ps-p-text-color').value = proto ? proto.default_text_color : '#000000';
-        $('ps-p-border-width').value = proto ? proto.border_width : 1;
-        $('ps-p-opacity').value = proto ? proto.opacity : 1;
-        $('ps-p-font-size').value = proto ? proto.default_font_size : 11;
+        byId('ps-p-error').classList.add('d-none');
+        byId('psProtoModalTitle').textContent = proto ? `עריכת חומר: ${proto.name}` : 'חומר (אב טיפוס) חדש';
+        byId('ps-p-id').value = proto ? String(proto.id) : '';
+        byId('ps-p-name').value = proto ? proto.name : '';
+        byId('ps-p-code').value = proto ? proto.code : '';
+        byId('ps-p-fill-type').value = proto ? proto.fill_type : 'SOLID';
+        byId('ps-p-pattern-svg').value = proto ? (proto.pattern_svg || '') : '';
+        byId('ps-p-fill-color').value = proto ? proto.fill_color : '#fab005';
+        byId('ps-p-border-color').value = proto ? proto.border_color : '#000000';
+        byId('ps-p-text-color').value = proto ? proto.default_text_color : '#000000';
+        byId('ps-p-border-width').value = proto ? proto.border_width : 1;
+        byId('ps-p-opacity').value = proto ? proto.opacity : 1;
+        byId('ps-p-font-size').value = proto ? proto.default_font_size : 11;
         updateProtoPreview();
-        if (protoModal) protoModal.show();
+        showModalById('psProtoModal');
     }
 
     function updateProtoPreview() {
-        const fillType = $('ps-p-fill-type').value;
-        const patternTextarea = $('ps-p-pattern-svg');
+        const fillType = byId('ps-p-fill-type').value;
+        const patternTextarea = byId('ps-p-pattern-svg');
         patternTextarea.disabled = fillType !== 'PATTERN';
 
-        const svg = $('ps-p-preview');
+        const svg = byId('ps-p-preview');
         svg.innerHTML = '';
 
-        const fillColor = $('ps-p-fill-color').value;
-        const borderColor = $('ps-p-border-color').value;
-        const borderWidth = Number($('ps-p-border-width').value || 1);
-        const opacity = Number($('ps-p-opacity').value || 1);
+        const fillColor = byId('ps-p-fill-color').value;
+        const borderColor = byId('ps-p-border-color').value;
+        const borderWidth = Number(byId('ps-p-border-width').value || 1);
+        const opacity = Number(byId('ps-p-opacity').value || 1);
         const rawPatternSvg = patternTextarea.value.trim();
-        const textColor = $('ps-p-text-color').value;
-        const fontSize = Number($('ps-p-font-size').value || 11);
+        const textColor = byId('ps-p-text-color').value;
+        const fontSize = Number(byId('ps-p-font-size').value || 11);
 
         let renderedPattern = false;
         if (fillType === 'PATTERN' && rawPatternSvg) {
@@ -1195,6 +1880,9 @@
             const markup = normalizePatternSvg(rawPatternSvg, livePatId);
             const patNode = parseSvgPatternNode(markup);
             if (patNode) {
+                if (patNode.getAttribute('patternUnits') === 'userSpaceOnUse') {
+                    patNode.setAttribute('patternTransform', 'translate(8, 8)');
+                }
                 const localDefs = svgEl('defs');
                 localDefs.appendChild(patNode);
                 svg.appendChild(localDefs);
@@ -1218,26 +1906,27 @@
             x: 90, y: 32, 'font-size': fontSize, fill: textColor,
             'text-anchor': 'middle', 'font-weight': 'bold',
         });
-        t.textContent = $('ps-p-name').value || 'דוגמה';
+        t.textContent = byId('ps-p-name').value || 'דוגמה';
         svg.appendChild(t);
     }
 
     async function savePrototype() {
-        const errEl = $('ps-p-error');
+        const errEl = byId('ps-p-error');
         errEl.classList.add('d-none');
 
+        const rawId = byId('ps-p-id').value;
         const payload = {
-            id: $('ps-p-id').value ? Number($('ps-p-id').value) : null,
-            name: $('ps-p-name').value.trim(),
-            code: $('ps-p-code').value.trim(),
-            fill_type: $('ps-p-fill-type').value,
-            pattern_svg: $('ps-p-pattern-svg').value.trim(),
-            fill_color: $('ps-p-fill-color').value,
-            border_color: $('ps-p-border-color').value,
-            border_width: $('ps-p-border-width').value,
-            opacity: $('ps-p-opacity').value,
-            default_text_color: $('ps-p-text-color').value,
-            default_font_size: $('ps-p-font-size').value,
+            id: rawId ? Number(rawId) : null,
+            name: byId('ps-p-name').value.trim(),
+            code: byId('ps-p-code').value.trim(),
+            fill_type: byId('ps-p-fill-type').value,
+            pattern_svg: byId('ps-p-pattern-svg').value.trim(),
+            fill_color: byId('ps-p-fill-color').value,
+            border_color: byId('ps-p-border-color').value,
+            border_width: byId('ps-p-border-width').value,
+            opacity: byId('ps-p-opacity').value,
+            default_text_color: byId('ps-p-text-color').value,
+            default_font_size: byId('ps-p-font-size').value,
         };
 
         try {
@@ -1246,8 +1935,9 @@
                 headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN},
                 body: JSON.stringify(payload),
             });
+            /** @type {{ok: boolean, error?: string, prototype?: StudioPrototype}} */
             const data = await resp.json();
-            if (!resp.ok || !data.ok) {
+            if (!resp.ok || !data.ok || !data.prototype) {
                 errEl.textContent = data.error || 'שגיאה בשמירה';
                 errEl.classList.remove('d-none');
                 return;
@@ -1268,7 +1958,7 @@
             else state.prototypes.push(saved);
             state.prototypes.sort((a, b) => a.name.localeCompare(b.name, 'he'));
             state.activeProtoCode = saved.code;
-            if (protoModal) protoModal.hide();
+            hideModalById('psProtoModal');
             renderAll();
             setStatus(`החומר "${saved.name}" נשמר.`);
         } catch {
@@ -1277,143 +1967,154 @@
         }
     }
 
-    // ---------- Preset Save / Delete API ----------
-    async function saveCurrentPreset() {
-        const name = $('ps-preset-name').value.trim();
-        if (!name) {
-            setStatus('יש להזין שם לפריסט.', true);
-            $('ps-preset-name').focus();
-            return;
-        }
-
-        const payload = {
-            id: state.currentPresetId,
-            name,
-            description: $('ps-preset-desc').value.trim(),
-            blocks_config: state.blocks,
-            customizer_ids: state.customizerIds,
-        };
-
-        try {
-            const resp = await fetch(SAVE_PRESET_URL, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN},
-                body: JSON.stringify(payload),
-            });
-            const data = await resp.json();
-            if (!resp.ok || !data.ok) {
-                setStatus(data.error || 'שגיאה בשמירת הפריסט.', true);
-                return;
-            }
-
-            const saved = data.preset;
-            const linkedSet = new Set(saved.customizer_ids || []);
-            for (const pr of state.presets) {
-                if (pr.id !== saved.id && pr.customizer_ids) {
-                    pr.customizer_ids = pr.customizer_ids.filter((cid) => !linkedSet.has(cid));
-                }
-            }
-            const idx = state.presets.findIndex((p) => p.id === saved.id);
-            if (idx >= 0) state.presets[idx] = saved;
-            else state.presets.push(saved);
-            state.presets.sort((a, b) => a.name.localeCompare(b.name, 'he'));
-
-            state.currentPresetId = saved.id;
-            state.name = saved.name;
-            state.description = saved.description;
-            state.blocks = deepClone(saved.blocks_config);
-            state.customizerIds = [...saved.customizer_ids];
-            setDirty(false);
-            renderAll();
-            setStatus(`הפריסט "${saved.name}" נשמר בהצלחה.`);
-        } catch {
-            setStatus('שגיאת תקשורת עם השרת.', true);
-        }
-    }
-
-    async function deleteCurrentPreset() {
-        if (state.currentPresetId === null) return;
-        if (!window.confirm(`למחוק לצמיתות את הפריסט "${state.name}"?`)) return;
-
-        const url = DELETE_PRESET_URL_TPL.replace('999999', String(state.currentPresetId));
-        try {
-            const resp = await fetch(url, {
-                method: 'POST',
-                headers: {'X-CSRFToken': CSRF_TOKEN},
-            });
-            const data = await resp.json();
-            if (!resp.ok || !data.ok) {
-                setStatus('לא ניתן למחוק את הפריסט.', true);
-                return;
-            }
-            state.presets = state.presets.filter((p) => p.id !== state.currentPresetId);
-            state.overlayPresetIds.delete(state.currentPresetId);
-            if (state.presets.length) loadPresetById(state.presets[0].id);
-            else startNewPreset(false);
-            setStatus('הפריסט נמחק.');
-        } catch {
-            setStatus('שגיאת תקשורת עם השרת.', true);
-        }
-    }
-
-    // ---------- Toolbar & Keyboard ----------
+    // ---------- Toolbar, Side Tabs & Keyboard ----------
     function bindToolbar() {
-        $('ps-preset-select').addEventListener('change', (e) => {
-            const id = Number(e.target.value);
-            if (!id) return;
-            if (state.dirty && !window.confirm('יש שינויים שלא נשמרו. להמשיך?')) {
-                renderPresetSelect();
-                return;
+        // File menu
+        byId('ps-btn-new').addEventListener('click', () => {
+            if (!confirmDiscardIfDirty()) return;
+            startNewPreset();
+            setStatus('נוצר מסמך חדש וריק.');
+        });
+        byId('ps-btn-open').addEventListener('click', openPresetLibraryModal);
+        byId('ps-btn-save').addEventListener('click', handleQuickSave);
+        byId('ps-btn-save-as').addEventListener('click', () => openSaveModal('save-as'));
+        byId('ps-btn-preset-props').addEventListener('click', () => {
+            openSaveModal(state.currentPresetId !== null ? 'edit-meta' : 'save');
+        });
+        byId('ps-btn-delete-preset').addEventListener('click', deleteCurrentPreset);
+
+        // Document title pill
+        byId('ps-doc-title-btn').addEventListener('click', () => {
+            openSaveModal(state.currentPresetId !== null ? 'edit-meta' : 'save');
+        });
+
+        // Edit menu
+        byId('ps-btn-undo').addEventListener('click', undo);
+        byId('ps-menu-dup-block').addEventListener('click', duplicateSelectedBlock);
+        byId('ps-menu-del-block').addEventListener('click', deleteSelectedBlock);
+        byId('ps-menu-cancel-tool').addEventListener('click', () => {
+            if (state.tool === 'draw') {
+                setTool('select');
+            } else if (state.selectedIndex !== null) {
+                state.selectedIndex = null;
+                renderLayersList();
+                renderCanvases();
+                renderInspector();
             }
-            loadPresetById(id);
         });
 
-        $('ps-btn-new').addEventListener('click', () => startNewPreset(false));
-        $('ps-btn-duplicate').addEventListener('click', () => startNewPreset(true));
-        $('ps-btn-delete-preset').addEventListener('click', deleteCurrentPreset);
-        $('ps-btn-save').addEventListener('click', saveCurrentPreset);
-        $('ps-btn-undo').addEventListener('click', undo);
-
-        $('ps-tool-select').addEventListener('click', () => setTool('select'));
-        $('ps-tool-draw').addEventListener('click', () => setTool('draw'));
-
-        $('ps-grid-snap').addEventListener('change', (e) => {
-            state.gridSnap = Number(e.target.value);
+        // Side tabs: Props / Layers / JSON
+        byId('ps-tab-btn-props').addEventListener('click', () => setSideTab('props'));
+        byId('ps-tab-btn-layers').addEventListener('click', () => setSideTab('layers'));
+        byId('ps-tab-btn-json').addEventListener('click', () => setSideTab('json'));
+        byId('ps-btn-copy-json').addEventListener('click', async () => {
+            const text = JSON.stringify(state.blocks, null, 2);
+            try {
+                await navigator.clipboard.writeText(text);
+                setStatus('JSON הועתק ללוח.');
+            } catch {
+                setStatus('לא ניתן להעתיק אוטומטית.', true);
+            }
         });
 
-        $('ps-preset-name').addEventListener('input', (e) => {
-            state.name = e.target.value;
-            setDirty(true);
+        // Draw badge exit button
+        byId('ps-btn-exit-draw').addEventListener('click', () => setTool('select'));
+
+        // Settings menu (Grid snap + New prototype)
+        document.querySelectorAll('[data-grid-snap]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.gridSnap = Number(btn.dataset.gridSnap);
+                renderGridSnapMenu();
+                setStatus(state.gridSnap > 0 ? `הצמדה לרשת: ${state.gridSnap}` : 'הצמדה לרשת בוטלה (מצב חופשי).');
+            });
         });
-        $('ps-preset-desc').addEventListener('input', (e) => {
-            state.description = e.target.value;
-            setDirty(true);
+        byId('ps-menu-new-proto').addEventListener('click', () => openProtoModal(null));
+
+        // Overlay search
+        byId('ps-overlay-search').addEventListener('input', (e) => {
+            state.overlaySearch = e.target.value;
+            renderOverlayMenu();
         });
 
-        $('ps-test-W').addEventListener('input', (e) => {
+        // Active view switch from layer group headers
+        byId('ps-layers-face-hdr').addEventListener('click', () => {
+            if (state.activeView !== 'face') {
+                state.activeView = 'face';
+                state.selectedIndex = null;
+                renderLayersList();
+                renderCanvases();
+                renderInspector();
+            }
+        });
+        byId('ps-layers-sandwich-hdr').addEventListener('click', () => {
+            if (state.activeView !== 'sandwich') {
+                state.activeView = 'sandwich';
+                state.selectedIndex = null;
+                renderLayersList();
+                renderCanvases();
+                renderInspector();
+            }
+        });
+
+        byId('ps-test-W').addEventListener('input', (e) => {
             state.testParams.W = Number(e.target.value || 80);
             renderCanvases();
         });
-        $('ps-test-H').addEventListener('input', (e) => {
+        byId('ps-test-H').addEventListener('input', (e) => {
             state.testParams.H = Number(e.target.value || 210);
             renderCanvases();
         });
 
+        document.querySelectorAll('[data-test-param]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+                const v = parseFloat(inp.value);
+                state.testParams[inp.dataset.testParam] = Number.isFinite(v) ? v : 0;
+                renderCanvases();
+            });
+        });
+
         document.addEventListener('keydown', (e) => {
+            const openModalEl = document.querySelector('.modal.show');
+            const keyLow = (e.key || '').toLowerCase();
+
+            if ((e.ctrlKey || e.metaKey) && keyLow === 'o') {
+                e.preventDefault();
+                if (!openModalEl) openPresetLibraryModal();
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && keyLow === 's') {
+                e.preventDefault();
+                if (openModalEl && openModalEl.id === 'psSavePresetModal') {
+                    confirmSaveFromModal();
+                } else if (!openModalEl) {
+                    handleQuickSave();
+                }
+                return;
+            }
+
+            if (openModalEl) return;
+
+            if (e.key === 'Escape') {
+                if (state.tool === 'draw') {
+                    setTool('select');
+                } else if (state.selectedIndex !== null) {
+                    state.selectedIndex = null;
+                    renderLayersList();
+                    renderCanvases();
+                    renderInspector();
+                }
+                return;
+            }
+
             const tag = (e.target && e.target.tagName || '').toLowerCase();
             const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
 
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                e.preventDefault();
-                saveCurrentPreset();
-                return;
-            }
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !isTyping) {
+            if ((e.ctrlKey || e.metaKey) && keyLow === 'z' && !isTyping) {
                 e.preventDefault();
                 undo();
                 return;
             }
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && !isTyping) {
+            if ((e.ctrlKey || e.metaKey) && keyLow === 'd' && !isTyping) {
                 e.preventDefault();
                 duplicateSelectedBlock();
                 return;
@@ -1423,10 +2124,6 @@
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 e.preventDefault();
                 deleteSelectedBlock();
-            } else if (e.key.toLowerCase() === 'v') {
-                setTool('select');
-            } else if (e.key.toLowerCase() === 'r') {
-                setTool('draw');
             } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && state.selectedIndex !== null) {
                 e.preventDefault();
                 const step = (state.gridSnap || 1) * (e.shiftKey ? 5 : 1);
@@ -1442,26 +2139,33 @@
                 renderInspector();
             }
         });
-    }
 
-    function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, (c) => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-        }[c]));
+        window.addEventListener('beforeunload', (e) => {
+            if (!state.dirty) return;
+            e.preventDefault();
+        });
     }
 
     // ---------- Boot ----------
+    for (const p of state.prototypes) {
+        if (p.pattern_id && p.svg_content) {
+            upsertGlobalPatternDef(p.pattern_id, p.svg_content);
+        }
+    }
+
     setupCanvasEvents('face');
     setupCanvasEvents('sandwich');
     bindInspector();
     bindToolbar();
+    initOpenPresetModal();
+    initSavePresetModal();
     initProtoModal();
+    setSideTab('props');
+    renderGridSnapMenu();
 
     if (BOOT.initial_preset_id) {
         loadPresetById(BOOT.initial_preset_id);
-    } else if (state.presets.length) {
-        loadPresetById(state.presets[0].id);
     } else {
-        startNewPreset(false);
+        startNewPreset();
     }
 })();
