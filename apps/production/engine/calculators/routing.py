@@ -18,7 +18,7 @@ def calculate_routing(state: ItemRuntimeState, cache: OrderReferenceCache) -> No
     # 1. Флаг edge_shape по семейству двери (нужен и наклейкам, и складу для гильотин)
     family_id = state.product.product_family_id
     perim_obj = cache.perimeter_by_family.get(family_id)
-    spec.edge_shape = bool(perim_obj and perim_obj.edge_shape)
+    spec.edge_shape = bool(perim_obj and perim_obj.rebate)
 
     # 2. Базовые станции маршрута (VERIFICATION -> маршрут модели -> доп. станции кастомизаторов -> PAINTING)
     base_stations: List[ProductionStation] = []

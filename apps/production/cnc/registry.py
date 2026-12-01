@@ -31,13 +31,6 @@ from apps.production.registry_utils import autodiscover_package
 
 @dataclass(frozen=True)
 class MachineContext:
-    """
-    Нормализованный контекст одной наклейки/операции, передаваемый в драйвер ЧПУ.
-
-    Единицы измерения:
-        - width_mm, height_mm, thickness_mm: уже переведены в МИЛЛИМЕТРЫ.
-        - lock_height, hinge_heights: высоты в сантиметрах (в формате, ожидаемом станками).
-    """
     order_number: str
     item_mark: str
     label_type: int
@@ -48,15 +41,20 @@ class MachineContext:
     thickness_mm: float
 
     edge_type: str = 'STANDARD'
-    edge_shape: bool = False
+    rebate: bool = False
     cnc_program: str = ''
 
     lock_height: Optional[float] = None
     hinge_heights: List[float] = field(default_factory=list)
     engraving_data: Dict[str, Any] = field(default_factory=dict)
 
-    # Ссылка на полную спецификацию позиции (если новому станку потребуются доп. поля)
-    spec: Any = None
+    # Универсальный доступ ко всем данным заказа и справочникам без правки ядра
+    spec: Any = None  # ProductionSpec
+    draft: Dict[str, Any] = field(
+        default_factory=dict)  # все поля DoorLabel (completion_date, direction, is_paint, front_program_code...)
+    macros: Dict[str, Any] = field(default_factory=dict)  # подобранные объекты макросов: lock, hinge, front
+    state: Any = None  # ItemRuntimeState (order, group, item, product, customizers)
+    cache: Any = None  # OrderReferenceCache (0 SQL-запросов, доступ к Hardware.par1..3, CustomizerMacroFile и т.д.)
 
 
 class BaseMachineDriver(ABC):

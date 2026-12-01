@@ -238,7 +238,7 @@ class WarehousePackingSlipService:
                     from apps.engineering.models import PerimeterRoutingFile
                     fam = getattr(group.product, 'product_family', None) if group.product else None
                     routing_obj = PerimeterRoutingFile.objects.filter(doors=fam).first() if fam else None
-                    has_rebate = bool(routing_obj and routing_obj.edge_shape)
+                    has_rebate = bool(routing_obj and routing_obj.rebate)
 
                 if size_pool:
                     for idx_dim, dim in enumerate(dims_to_check):

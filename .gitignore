@@ -1,3 +1,8 @@
 .env
 *.sqlite3
 seed.json
+__pycache__/
+*.py[cod]
+
+__pycache__/
+*.py[cod]

@@ -22,6 +22,8 @@ load_dotenv(BASE_DIR / '.env')
 # Quick-start development settings - unsuitable for production_old
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
+DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').lower()
+
 # SECURITY WARNING: keep the secret key used in production_old secret!
 SECRET_KEY = 'django-insecure-u%*obf81a+x=-(oa5s!&hud2((o_+z4$hncgzv8%ah_lkhs8@$'
 
@@ -93,6 +95,9 @@ if os.environ.get('DB_ENGINE') == 'postgresql':
             'PASSWORD': os.environ.get('DB_PASSWORD', ''),
             'HOST': os.environ.get('DB_HOST', '127.0.0.1'),
             'PORT': os.environ.get('DB_PORT', '5432'),
+            'OPTIONS': {
+                'connect_timeout': 5
+            }
         }
     }
 else:

@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block page_title %}
+    <span class="d-inline-flex align-items-center gap-2">
+        <a href="{% url 'order-detail' order.pk %}"
+           class="text-muted text-decoration-none fw-normal">הזמנה {{ order.order_number }}</a>
+        <span class="text-muted opacity-50 fw-normal">/</span>
+        <span>נתוני מדבקות (DoorLabel)</span>
+    </span>
+{% endblock %}
+{% block content %}
+    <style>
+        .lbl-table th {
+            position: sticky;
+            top: 0;
+            background: #f3f6f5;
+            font-family: monospace;
+            font-size: 0.78rem;
+            white-space: nowrap;
+            z-index: 2;
+        }
+
+        .lbl-table td {
+            font-family: monospace;
+            font-size: 0.8rem;
+            vertical-align: top;
+        }
+
+        .lbl-qr-cell {
+            min-width: 420px;
+            max-width: 680px;
+            background: #f8fbfb !important;
+        }
+
+        .lbl-qr-box {
+            white-space: pre-wrap;
+            word-break: break-word;
+            line-height: 1.45;
+            color: #0f4c5c;
+            font-weight: 600;
+        }
+    </style>
+    <div class="card">
+        <div class="card-header py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-qr-code text-primary"></i>
+                <span class="fw-bold">טבלת DoorLabel — הזמנה {{ order.order_number }}</span>
+                <span class="badge text-bg-secondary">{{ rows|length }} מדבקות</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <div class="form-check form-switch m-0 small">
+                    <input class="form-check-input" type="checkbox" id="toggle-qr-split" checked>
+                    <label class="form-check-label" for="toggle-qr-split">פיצול פרמטרים ב-QR לפי שורות</label>
+                </div>
+                <a href="{% url 'order-detail' order.pk %}"
+                   class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-arrow-right me-1"></i>חזרה להזמנה
+                </a>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            {% if not rows %}
+                <div class="alert alert-warning m-3 mb-3">עדיין לא נוצרו מדבקות (DoorLabel) להזמנה זו.</div>
+            {% else %}
+                <div class="table-responsive" style="max-height: 78vh;" dir="ltr">
+                    <table class="table table-sm table-bordered table-hover mb-0 lbl-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                {% for fname in field_names %}
+                                    <th class="{% if fname == 'qr_payload' %}lbl-qr-cell{% endif %}">{{ fname }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in rows %}
+                                <tr>
+                                    <td class="text-muted">{{ forloop.counter }}</td>
+                                    {% for cell in row.cells %}
+                                        {% if cell.is_qr %}
+                                            <td class="lbl-qr-cell">
+                                                <div class="d-flex align-items-start justify-content-between gap-2">
+                                                    <div class="lbl-qr-box flex-grow-1" data-raw-qr="{{ cell.value }}">{{ cell.value }}</div>
+                                                    {% if cell.value %}
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-secondary py-0 px-1 flex-shrink-0 js-copy-qr"
+                                                                title="Copy qr_payload">
+                                                            <i class="bi bi-clipboard"></i>
+                                                        </button>
+                                                    {% endif %}
+                                                </div>
+                                            </td>
+                                        {% else %}
+                                            <td class="text-nowrap">{{ cell.value|default:"—" }}</td>
+                                        {% endif %}
+                                    {% endfor %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const toggle = document.getElementById('toggle-qr-split');
+            const qrBoxes = document.querySelectorAll('.lbl-qr-box');
+
+            function renderQrFormatting() {
+                const split = toggle && toggle.checked;
+                qrBoxes.forEach((box) => {
+                    const raw = box.dataset.rawQr || '';
+                    if (!split) {
+                        box.textContent = raw;
+                        return;
+                    }
+                    // Разбиваем по ';' или '|' для наглядного чтения параметров
+                    box.textContent = raw.replace(/([;|])/g, '$1\n');
+                });
+            }
+
+            if (toggle) {
+                toggle.addEventListener('change', renderQrFormatting);
+                renderQrFormatting();
+            }
+
+            document.querySelectorAll('.js-copy-qr').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const box = btn.closest('td')?.querySelector('.lbl-qr-box');
+                    const raw = box ? (box.dataset.rawQr || '') : '';
+                    try {
+                        await navigator.clipboard.writeText(raw);
+                        btn.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+                        setTimeout(() => {
+                            btn.innerHTML = '<i class="bi bi-clipboard"></i>';
+                        }, 1200);
+                    } catch {
+                    }
+                });
+            });
+        });
+    </script>
+{% endblock %}

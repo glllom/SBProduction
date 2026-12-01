@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
@@ -20,7 +20,6 @@ from apps.engineering.models import (
 )
 from apps.engineering.svg_patterns import get_all_svg_patterns
 from apps.orders.models import (
-    Order,
     OrderChangeLog,
     OrderItem,
     OrderItemsGroup,
@@ -35,7 +34,7 @@ from apps.production.services import (
     TechnicalSpecService,
     get_qr_base64,
 )
-from .models import DoorLabel, OrderStationNote, StationProgressSource
+from .models import OrderStationNote, StationProgressSource
 from .tracking_services import StationTrackingService
 from .usb_sync import run_usb_sync
 
@@ -1923,3 +1922,57 @@ def station_report(request, pk):
         })
 
     return render(request, handler.resolve_template_name(ctx), handler.build_context(ctx))
+
+
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import get_object_or_404, render
+from apps.orders.models import Order
+from apps.production.models import DoorLabel
+
+
+@login_required
+def order_labels_preview(request, order_id):
+    order = get_object_or_404(Order, pk=order_id)
+    labels = list(DoorLabel.objects.filter(order=order).order_by('id'))
+
+    fields = [f for f in DoorLabel._meta.concrete_fields if f.name != 'order']
+    field_names = [f.name for f in fields]
+
+    rows = []
+    for lbl in labels:
+        item = getattr(lbl, 'order_item', None) or getattr(lbl, 'item', None)
+        mark = getattr(item, 'mark', '') if item else ''
+
+        cells = []
+        for f in fields:
+            val = getattr(lbl, f.name, None)
+            display_fn = getattr(lbl, f'get_{f.name}_display', None)
+            if callable(display_fn) and val is not None:
+                text = f"{val} ({display_fn()})"
+            elif f.is_relation and val is not None:
+                text = f"{val} [id={val.pk}]"
+            elif val is None:
+                text = ""
+            else:
+                text = str(val)
+
+            cells.append({
+                'name': f.name,
+                'value': text,
+                'is_qr': f.name == 'qr_payload',
+            })
+
+        rows.append({
+            'mark': mark,
+            'label_type': getattr(lbl, 'label_type', 0),
+            'leaf_role': getattr(lbl, 'leaf_role', 0),
+            'cells': cells,
+        })
+
+    rows.sort(key=lambda r: (str(r['mark']).zfill(4), r['leaf_role'], r['label_type']))
+
+    return render(request, 'production/order_labels_preview.html', {
+        'order': order,
+        'field_names': field_names,
+        'rows': rows,
+    })
