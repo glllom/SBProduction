@@ -64,6 +64,7 @@ class ProductFamilyAdmin(ModelAdmin):
             'fields': ('has_door', 'has_frame', 'default_value_for_frame')
         }),
     )
+    save_as = True
 
 
 class FrontInline(TabularInline):
