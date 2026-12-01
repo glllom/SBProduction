@@ -1,3 +1,4 @@
+# admin.py from engineering
 from django import forms
 from django.contrib import admin
 from django.db import models
@@ -53,9 +54,10 @@ class BOMAdmin(ModelAdmin):
         'product', 'covering', 'base', 'filling', 'casing', 'frame', 'panel_frame',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
-        'lock', 'hinges', 'additional',
+        'lock', 'hinges',
         'panel_frame_preset', 'filling_preset', 'base_preset', 'covering_preset',
     )
+    filter_horizontal = ('additional',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
     fieldsets = (
@@ -114,8 +116,7 @@ class LockStandardHeightAdmin(ModelAdmin):
                     'alignment_tolerance')
     list_filter = ('product_families', 'locks')
     search_fields = ('locks__name', 'locks__sku', 'product_families__name')
-    autocomplete_fields = ('locks',)
-    filter_horizontal = ('product_families',)
+    filter_horizontal = ('product_families', 'locks')
     save_as = True
     fieldsets = (
         ('תחולה', {'fields': ('product_families', 'locks')}),
@@ -142,8 +143,7 @@ class HingeStandardHeightAdmin(ModelAdmin):
                     'display_heights')
     list_filter = ('product_families', 'hinges')
     search_fields = ('hinges__name', 'hinges__sku', 'product_families__name')
-    autocomplete_fields = ('hinges',)
-    filter_horizontal = ('product_families',)
+    filter_horizontal = ('product_families', 'hinges')
     readonly_fields = ('hinge_count',)
     save_as = True
     fieldsets = (
@@ -254,7 +254,7 @@ class ProductionRouteStepInline(TabularInline):
 class ProductionRouteAdmin(ModelAdmin):
     list_display = ('name', 'active', 'display_products')
     list_filter = ('active',)
-    autocomplete_fields = ('products',)
+    filter_horizontal = ('products',)
     save_as = True
     inlines = [ProductionRouteStepInline]
 
@@ -329,8 +329,9 @@ class HardwareMacroFileAdmin(ModelAdmin):
         'machining_feature__name', 'machining_feature__code',
         'hardware__name', 'hardware__sku', 'door_families__name',
     )
-    autocomplete_fields = ('hardware', 'machining_feature')
-    filter_horizontal = ('door_families',)
+    autocomplete_fields = ('machining_feature',)
+    filter_horizontal = ('hardware', 'door_families')
+
     save_as = True
     fieldsets = (
         ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'params', 'description')}),
@@ -361,6 +362,7 @@ class CustomizerMacroFileAdmin(ModelAdmin):
     list_select_related = ('customizer',)
     search_fields = ('file_name', 'description', 'customizer__code', 'customizer__name')
     autocomplete_fields = ('customizer',)
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
 
 @admin.register(FrontEngravingFile)
@@ -369,3 +371,4 @@ class FrontEngravingFileAdmin(ModelAdmin):
     list_select_related = ('front',)
     search_fields = ('file_name', 'description', 'front__name', 'front__code')
     autocomplete_fields = ('front',)
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
