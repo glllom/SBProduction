@@ -1,3 +1,4 @@
+# admin.py from catalog
 from django import forms
 from django.contrib import admin
 from django.db import models
@@ -141,8 +142,8 @@ class HardwareAdmin(ModelAdmin):
     list_editable = ('active',)
     list_filter = ('role', 'machining_feature', 'rule_tag', 'active', 'color')
     search_fields = ('name', 'sku', 'common_name', 'par1_value', 'description')
-    autocomplete_fields = ('machining_feature', 'color', 'product_models', 'components')
-    filter_horizontal = ('product_types', 'product_families')
+    autocomplete_fields = ('machining_feature', 'color')
+    filter_horizontal = ('product_types', 'product_families', 'product_models', 'components')
     save_as = True
     fieldsets = (
         ('מידע כללי', {
@@ -181,13 +182,15 @@ class BOMInline(StackedInline):
     verbose_name_plural = 'עץ מוצר (BOM)'
     fk_name = 'product'
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+
     autocomplete_fields = (
         'covering', 'base', 'filling', 'panel_frame', 'casing', 'frame',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
-        'lock', 'hinges', 'additional',
+        'lock', 'hinges',
         'filling_preset', 'panel_frame_preset', 'base_preset', 'covering_preset',
     )
+    filter_horizontal = ('additional',)
     fieldsets = (
         ('חומרים עיקריים', {
             'fields': (
@@ -231,7 +234,8 @@ class ProductAdmin(ModelAdmin):
     list_select_related = ('product_family__product_type', 'series', 'parent_model')
     list_filter = ('active', 'product_family__product_type', 'product_family', 'series')
     search_fields = ('code', 'name', 'description', 'product_family__code')
-    autocomplete_fields = ('parent_model', 'required_customizers')
+    autocomplete_fields = ('parent_model',)
+    filter_horizontal = ('required_customizers',)
     save_as = True
     fieldsets = (
         ('מידע כללי', {
@@ -284,8 +288,9 @@ class CustomizerAdmin(ModelAdmin):
     list_select_related = ('hardware', 'outward_replacement')
     list_filter = ('active', 'hidden_in_sales', 'plugin_code', 'tag')
     search_fields = ('code', 'name', 'tag', 'plugin_code', 'description')
-    autocomplete_fields = ('hardware', 'outward_replacement', 'product_models')
-    filter_horizontal = ('product_types', 'product_families')
+    # В CustomizerAdmin:
+    autocomplete_fields = ('hardware', 'outward_replacement')
+    filter_horizontal = ('product_types', 'product_families', 'product_models')
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
     fieldsets = (

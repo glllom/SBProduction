@@ -210,11 +210,11 @@ UNFOLD = {
     },
     'SIDEBAR': {
         'show_search': True,
-        'show_all_applications': True,
+        'show_all_applications': False,
         'navigation': [
             {
                 'title': 'חזרה למערכת',
-                'separator': True,
+                'separator': False,
                 'collapsible': False,
                 'items': [
                     {
@@ -235,7 +235,86 @@ UNFOLD = {
                 ],
             },
             {
-                'title': 'קטלוג והנדסה',
+                'title': 'CNC ומאקרו',
+                'separator': True,
+                'collapsible': True,
+                'items': [
+                    {
+                        'title': 'מאקרו פרזול (מנעול/ציר)',
+                        'icon': 'memory',
+                        'link': reverse_lazy('admin:engineering_hardwaremacrofile_changelist'),
+                    },
+                    {
+                        'title': 'חריטה לחזיתות',
+                        'icon': 'draw',
+                        'link': reverse_lazy('admin:engineering_frontengravingfile_changelist'),
+                    },
+                    {
+                        'title': 'קבצי ניקוי היקפי',
+                        'icon': 'crop_free',
+                        'link': reverse_lazy('admin:engineering_perimeterroutingfile_changelist'),
+                    },
+                    {
+                        'title': 'מאקרו התאמות אישיות',
+                        'icon': 'extension',
+                        'link': reverse_lazy('admin:engineering_customizermacrofile_changelist'),
+                    },
+                    {
+                        'title': 'מאפייני עיבוד מיוחדים',
+                        'icon': 'build_circle',
+                        'link': reverse_lazy('admin:catalog_machiningfeature_changelist'),
+                    },
+                    {
+                        'title': 'מחולל ספריות CNC',
+                        'icon': 'folder_zip',
+                        'link': reverse_lazy('production:cnc-library-builder'),
+                    },
+                ],
+            },
+            {
+                'title': 'תקנים, חוקים ומסלולים',
+                'separator': True,
+                'collapsible': True,
+                'items': [
+                    {
+                        'title': 'כללים הנדסיים (JSON)',
+                        'icon': 'architecture',
+                        'link': reverse_lazy('admin:engineering_productengineeringrule_changelist'),
+                    },
+                    {
+                        'title': 'עצי מוצר (BOM)',
+                        'icon': 'account_tree',
+                        'link': reverse_lazy('admin:engineering_bom_changelist'),
+                    },
+                    {
+                        'title': 'גבהי מנעול סטנדרטיים',
+                        'icon': 'lock',
+                        'link': reverse_lazy('admin:engineering_lockstandardheight_changelist'),
+                    },
+                    {
+                        'title': 'גבהי צירים סטנדרטיים',
+                        'icon': 'height',
+                        'link': reverse_lazy('admin:engineering_hingestandardheight_changelist'),
+                    },
+                    {
+                        'title': 'תחנות ייצור',
+                        'icon': 'precision_manufacturing',
+                        'link': reverse_lazy('admin:engineering_productionstation_changelist'),
+                    },
+                    {
+                        'title': 'מסלולי ייצור',
+                        'icon': 'route',
+                        'link': reverse_lazy('admin:engineering_productionroute_changelist'),
+                    },
+                    {
+                        'title': 'תחנות לפי קסטומייזר',
+                        'icon': 'alt_route',
+                        'link': reverse_lazy('admin:engineering_customizerproductionstation_changelist'),
+                    },
+                ],
+            },
+            {
+                'title': 'קטלוג מוצרים',
                 'separator': True,
                 'collapsible': True,
                 'items': [
@@ -248,6 +327,11 @@ UNFOLD = {
                         'title': 'משפחות מוצרים',
                         'icon': 'category',
                         'link': reverse_lazy('admin:catalog_productfamily_changelist'),
+                    },
+                    {
+                        'title': 'סוגי מוצרים',
+                        'icon': 'label',
+                        'link': reverse_lazy('admin:catalog_producttype_changelist'),
                     },
                     {
                         'title': 'סדרות',
@@ -286,78 +370,115 @@ UNFOLD = {
                         'icon': 'palette',
                         'link': reverse_lazy('admin:catalog_color_changelist'),
                     },
-                    {
-                        'title': 'סוגי מוצרים',
-                        'icon': 'label',
-                        'link': reverse_lazy('admin:catalog_producttype_changelist'),
-                    },
                 ],
             },
             {
-                'title': 'הנדסה ותקנים',
+                'title': 'פאזל ופיקטוגרמות (פרס)',
                 'separator': True,
                 'collapsible': True,
                 'items': [
                     {
-                        'title': 'כללים הנדסיים (JSON)',
-                        'icon': 'architecture',
-                        'link': reverse_lazy('admin:engineering_productengineeringrule_changelist'),
+                        'title': 'סטודיו פיקטוגרמות לפרס',
+                        'icon': 'dashboard_customize',
+                        'link': reverse_lazy('production:puzzle-studio'),
+                        'permission': lambda request: request.user.is_staff,
                     },
                     {
-                        'title': 'עצי מוצר (BOM)',
-                        'icon': 'account_tree',
-                        'link': reverse_lazy('admin:engineering_bom_changelist'),
-                    },
-                    {
-                        'title': 'תחנות ייצור',
-                        'icon': 'precision_manufacturing',
-                        'link': reverse_lazy('admin:engineering_productionstation_changelist'),
-                    },
-                    {
-                        'title': 'מסלולי ייצור',
-                        'icon': 'route',
-                        'link': reverse_lazy('admin:engineering_productionroute_changelist'),
-                    },
-                    {
-                        'title': 'גבהי מנעול סטנדרטיים',
-                        'icon': 'lock',
-                        'link': reverse_lazy('admin:engineering_lockstandardheight_changelist'),
-                    },
-                    {
-                        'title': 'גבהי צירים סטנדרטיים',
-                        'icon': 'height',
-                        'link': reverse_lazy('admin:engineering_hingestandardheight_changelist'),
-                    },
-                    {
-                        'title': 'קבצי CNC ומאקרו',
-                        'icon': 'memory',
-                        'link': reverse_lazy('admin:engineering_hardwaremacrofile_changelist'),
-                    },
-                    {
-                        'title': 'פריסטים של פאזל (SVG)',
+                        'title': 'פריסטים של פאזל',
                         'icon': 'grid_view',
                         'link': reverse_lazy('admin:engineering_puzzlepreset_changelist'),
+                    },
+                    {
+                        'title': 'אבות-טיפוס לבלוקים',
+                        'icon': 'widgets',
+                        'link': reverse_lazy('admin:engineering_puzzleblockprototype_changelist'),
+                    },
+                    {
+                        'title': 'שיוך קסטומייזר לפאזל',
+                        'icon': 'link',
+                        'link': reverse_lazy('admin:engineering_customizerpuzzlemapping_changelist'),
                     },
                 ],
             },
             {
-                "title": "כלים",  # твоя секция с инструментами / производством
-                "items": [
-                    # существующий пункт cnc-library:
+                'title': 'הזמנות וייצור',
+                'separator': True,
+                'collapsible': True,
+                'items': [
                     {
-                        "title": "מחולל ספריות CNC",
-                        "icon": "memory",
-                        "link": reverse_lazy("production:cnc-library-builder"),
+                        'title': 'הזמנות',
+                        'icon': 'receipt_long',
+                        'link': reverse_lazy('admin:orders_order_changelist'),
                     },
-                    # новый пункт для Puzzle Studio:
                     {
-                        "title": "סטודיו פיקטוגרמות לפרס",
-                        "icon": "dashboard_customize",
-                        "link": reverse_lazy("production:puzzle-studio"),
-                        "permission": lambda request: request.user.is_staff,
+                        'title': 'קבוצות פריטים',
+                        'icon': 'view_list',
+                        'link': reverse_lazy('admin:orders_orderitemsgroup_changelist'),
+                    },
+                    {
+                        'title': 'פריטי הזמנה (דלתות)',
+                        'icon': 'meeting_room',
+                        'link': reverse_lazy('admin:orders_orderitem_changelist'),
+                    },
+                    {
+                        'title': 'מפרטי קבוצה (תבניות)',
+                        'icon': 'bookmark',
+                        'link': reverse_lazy('admin:orders_groupspecification_changelist'),
+                    },
+                    {
+                        'title': 'מדבקות דלתות (BarTender)',
+                        'icon': 'qr_code_2',
+                        'link': reverse_lazy('admin:production_doorlabel_changelist'),
+                    },
+                    {
+                        'title': 'התקדמות בתחנות',
+                        'icon': 'fact_check',
+                        'link': reverse_lazy('admin:production_itemstationprogress_changelist'),
+                    },
+                    {
+                        'title': 'הערות תחנה להזמנה',
+                        'icon': 'sticky_note_2',
+                        'link': reverse_lazy('admin:production_orderstationnote_changelist'),
                     },
                 ],
-            }
+            },
+            {
+                'title': 'יומנים ומערכת',
+                'separator': True,
+                'collapsible': True,
+                'items': [
+                    {
+                        'title': 'סנאפשוטים של מפרט',
+                        'icon': 'history',
+                        'link': reverse_lazy('admin:production_orderspecificationsnapshot_changelist'),
+                    },
+                    {
+                        'title': 'יומן סריקות',
+                        'icon': 'qr_code_scanner',
+                        'link': reverse_lazy('admin:production_stationscanauditlog_changelist'),
+                    },
+                    {
+                        'title': 'יומן דפי עבודה יומיים',
+                        'icon': 'print',
+                        'link': reverse_lazy('admin:production_stationdailysheetlog_changelist'),
+                    },
+                    {
+                        'title': 'יומן שינויים בהזמנות',
+                        'icon': 'manage_history',
+                        'link': reverse_lazy('admin:orders_orderchangelog_changelist'),
+                    },
+                    {
+                        'title': 'משתמשים',
+                        'icon': 'person',
+                        'link': reverse_lazy('admin:accounts_user_changelist'),
+                    },
+                    {
+                        'title': 'קבוצות הרשאות',
+                        'icon': 'group',
+                        'link': reverse_lazy('admin:auth_group_changelist'),
+                    },
+                ],
+            },
         ],
     },
 }

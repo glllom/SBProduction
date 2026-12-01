@@ -29,6 +29,28 @@ def _cm_to_mm_str(val: float | None) -> str:
     return _fmt(round(float(val) * 10.0, 2))
 
 
+def _resolve_coord_mm(
+        val_cm: float | None,
+        panel_h_mm: float,
+        rebate_offset_mm: float = 0.0,
+) -> str:
+    """
+    Вычисляет координату X (замок / петля) в мм для Essepigi:
+      - None или 0 -> '0' (без дополнительных вычислений)
+      - > 0        -> val_cm * 10 - rebate_offset_mm
+      - < 0        -> panel_h_mm + val_cm * 10
+    """
+    if val_cm is None:
+        return "0"
+    val = float(val_cm)
+    if val == 0:
+        return "0"
+    val_mm = round(val * 10.0, 2)
+    if val_mm < 0:
+        return _fmt(round(panel_h_mm + val_mm, 2))
+    return _fmt(round(val_mm - rebate_offset_mm, 2))
+
+
 @register_machine('ESSEPIGI', label='Essepigi')
 class EssepigiDriver(BaseMachineDriver):
     """Драйвер формирования командных QR-строк для обрабатывающего центра Essepigi."""
@@ -63,23 +85,25 @@ class EssepigiDriver(BaseMachineDriver):
             or getattr(ctx.spec, 'rebate', False)
             or getattr(ctx.spec, 'edge_shape', False)
         )
+        is_paint = bool(ctx.draft.get('is_paint'))
         family_code = str(ctx.draft.get('product_family_code') or '')
 
-        if ctx.label_type == DoorLabel.LabelType.PRE_ROUGHING:
-            final_h = base_h + 10
-            raw_h = final_h + 10
-            final_w = base_w + 10
-            raw_w = final_w + 10
-        elif ctx.label_type == DoorLabel.LabelType.ROUGHING:
-            final_h = base_h
-            raw_h = final_h + 10
-            final_w = base_w
-            raw_w = final_w + 10
-        else:
-            final_h = base_h - (10 if has_rebate else 0)
-            raw_h = final_h
-            final_w = base_w - (20 if has_rebate else 0)
-            raw_w = final_w
+        match ctx.label_type:
+            case DoorLabel.LabelType.ROUGHING:
+                final_h = base_h - (10 if has_rebate else 0)
+                final_w = base_w - (20 if has_rebate else 0)
+                raw_h = base_h + 10
+                raw_w = base_w + 10
+            case DoorLabel.LabelType.PRE_ROUGHING:
+                final_h = base_h + 10
+                final_w = base_w + 10
+                raw_h = base_h + 20
+                raw_w = base_w + 20
+            case _:
+                final_h = base_h - (10 if has_rebate else 0)
+                final_w = base_w - (20 if has_rebate else 0)
+                raw_h = final_h
+                raw_w = final_w
 
         # Field 4..9 - Raw & Final dimensions
         fields[4] = _fmt(raw_h)
@@ -116,33 +140,37 @@ class EssepigiDriver(BaseMachineDriver):
             lock_macro = ctx.macros.get('lock')
             hinge_macro = ctx.macros.get('hinge')
 
-            # Field 13 - lock's macro (+ суффиксы от модифицирующих кастомизаторов)
+            # Field 13 - lock's macro (+ суффиксы от модифицирующих кастомизаторов, напр. צוראור -> _e)
             lock_code = lock_macro.get_macro_name(self.code, family_code=family_code) if lock_macro else ''
             if lock_code:
+                applied_suffixes: set[str] = set()
                 for cmf in customizer_entries:
                     suffix = cmf.get_param(self.code, 'lock_suffix', family_code=family_code)
-                    if suffix not in (None, ''):
-                        lock_code += str(suffix).strip()
+                    suffix_str = str(suffix).strip() if suffix not in (None, '') else ''
+                    if suffix_str and suffix_str not in applied_suffixes:
+                        lock_code += suffix_str
+                        applied_suffixes.add(suffix_str)
             fields[13] = _fmt(lock_code)
 
             # Field 14 - lock's height (X coordinate, mm)
-            if ctx.lock_height is not None:
-                lock_mm = round(float(ctx.lock_height) * 10.0, 2)
-                if lock_mm < 0:
-                    lock_mm = round(final_h + lock_mm, 2)
-                fields[14] = _fmt(lock_mm)
+            fields[14] = _resolve_coord_mm(ctx.lock_height, final_h)
 
             # Field 15 - distance from side (Z coordinate, cm -> mm)
             lock_z = lock_macro.get_param(self.code, 'z', family_code=family_code) if lock_macro else None
             fields[15] = _cm_to_mm_str(lock_z)
 
-            # Field 16 - hinge's macro
+            # Field 16 - hinge's macro (+ суффикс при покраске из params["paint_suffix"])
             hinge_code = hinge_macro.get_macro_name(self.code, family_code=family_code) if hinge_macro else ''
+            if hinge_code and is_paint:
+                paint_suffix = hinge_macro.get_param(self.code, 'paint_suffix', family_code=family_code)
+                if paint_suffix not in (None, ''):
+                    hinge_code += str(paint_suffix).strip()
             fields[16] = _fmt(hinge_code)
-
+            
             # Fields 17..21 - hinge_1..hinge_5 heights (X coordinates, mm)
+            hinge_rebate_mm = 10.0 if has_rebate else 0.0
             for idx, h_cm in enumerate((ctx.hinge_heights or [])[:5]):
-                fields[17 + idx] = _cm_to_mm_str(h_cm)
+                fields[17 + idx] = _resolve_coord_mm(h_cm, final_h, rebate_offset_mm=hinge_rebate_mm)
 
             # Field 22 - distance from side (Z coordinate, cm -> mm)
             hinge_z = hinge_macro.get_param(self.code, 'z', family_code=family_code) if hinge_macro else None
