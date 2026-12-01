@@ -272,7 +272,6 @@ class ProductionRouteAdmin(ModelAdmin):
 class PuzzleBlockPrototypeAdmin(ModelAdmin):
     list_display = ('name', 'code', 'fill_type', 'fill_color', 'pattern_svg', 'border_color')
     list_filter = ('fill_type',)
-    list_select_related = ('pattern_svg',)
     search_fields = ('name', 'code')
 
 
