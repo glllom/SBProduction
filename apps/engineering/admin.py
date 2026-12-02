@@ -41,17 +41,17 @@ class ProductEngineeringRuleAdmin(ModelAdmin):
 
 @admin.register(BOM)
 class BOMAdmin(ModelAdmin):
-    list_display = ('product', 'lock', 'hinges', 'frame', 'covering', 'filling', 'display_additional_count')
-    list_select_related = ('product', 'lock', 'hinges', 'frame', 'covering', 'filling')
+    list_display = ('product', 'lock', 'hinges', 'frame', 'edge', 'covering', 'filling', 'display_additional_count')
+    list_select_related = ('product', 'lock', 'hinges', 'frame', 'edge', 'covering', 'filling')
     search_fields = (
         'product__name', 'product__code',
         'lock__name', 'lock__sku',
         'hinges__name', 'hinges__sku',
-        'frame__name', 'covering__name',
+        'frame__name', 'edge__name', 'covering__name',
     )
     save_as = True
     autocomplete_fields = (
-        'product', 'covering', 'base', 'filling', 'casing', 'frame', 'panel_frame',
+        'product', 'covering', 'base', 'filling', 'casing', 'frame', 'panel_frame', 'edge',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
         'lock', 'hinges',
@@ -68,6 +68,7 @@ class BOMAdmin(ModelAdmin):
                 ('base', 'base_consumption'),
                 ('filling', 'filling_consumption'),
                 ('panel_frame', 'panel_frame_consumption'),
+                ('edge', 'edge_consumption'),
                 ('casing', 'casing_consumption'),
                 ('frame', 'frame_consumption'),
             )
@@ -108,7 +109,7 @@ class BOMAdmin(ModelAdmin):
         return f"{preview} (+{len(items) - 3})" if len(items) > 3 else preview
 
     display_additional_count.short_description = 'תוספות ב-BOM'
-
+    
 
 @admin.register(LockStandardHeight)
 class LockStandardHeightAdmin(ModelAdmin):

@@ -35,7 +35,7 @@ from apps.production.models import DoorLabel
 
 # Теги материалов в SpecBOMItem, которые нужно игнорировать при сборе MachiningFeature фурнитуры
 _MATERIAL_BOM_TAGS = frozenset({
-    'frame', 'covering', 'base', 'filling', 'panel_frame',
+    'frame', 'covering', 'base', 'filling', 'panel_frame', 'edge',
     'casing', 'door_casing', 'profile1', 'profile2', 'profile3',
     'other1', 'other2', 'other3', 'other4', 'other5', 'wood_edge',
 })
@@ -45,7 +45,7 @@ _LABEL_UPDATE_FIELDS = [
     'order_number', 'client_name', 'completion_date',
     'item_mark', 'total_items',
     'product_family_name', 'product_family_code',
-    'width', 'width_bottom', 'height', 'direction', 'edge_type', 'is_paint',
+    'width', 'width_bottom', 'height', 'direction', 'edge_type', 'edge_sides', 'is_paint',
     'lock_name', 'lock_height',
     'hinge_name', 'hinge_1', 'hinge_2', 'hinge_3', 'hinge_4', 'hinge_5',
     'addons_summary', 'comment',
@@ -217,6 +217,14 @@ class DoorLabelGenerator:
         engraving_data = spec.engraving_data or {}
         cnc_targets = spec.cnc_targets or {}
 
+        # Подпись канта и количество сторон для наклейки
+        edge_label = (spec.edge_label or spec.edge_name or spec.wood_edge_type or '')[:64]
+        edge_sides = (
+            spec.edge_sides
+            if spec.edge_sides is not None
+            else (spec.wood_edge_sides if spec.has_wood_edge else None)
+        )
+
         mark_str = str(item.mark or item.id)
         client_name = order.customer or ''
         comment = spec.comment or item.comment or ''
@@ -274,7 +282,8 @@ class DoorLabelGenerator:
                     'width_bottom': leaf_w_bottom,
                     'height': leaf_h,
                     'direction': direction,
-                    'edge_type': spec.wood_edge_type or '',
+                    'edge_type': edge_label,
+                    'edge_sides': edge_sides,
                     'is_paint': is_paint,
                     'lock_name': lock_label,
                     'lock_height': spec.lock_height,

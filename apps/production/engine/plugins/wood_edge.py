@@ -27,13 +27,79 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
 
     priority = 20
 
+    @staticmethod
+    def _fmt_cm(val: float) -> str:
+        val_r = round(float(val), 2)
+        return str(int(val_r)) if val_r.is_integer() else f"{val_r:g}"
+
+    @staticmethod
+    def _resolve_wood_edge_material(state, gc, cache, wood_type: str, is_hidden: bool, target_cm: float | None):
+        """
+        Подбирает материал деревянного канта по той же схеме, что и цвет коробок:
+        1) прямой SKU= в par1;
+        2) группа материалов по common_name (из bom_overrides.materials.edge или всех деревянных кантов)
+           с фильтрацией по color.name / material.name под выбранную породу (par1).
+        """
+        raw_wood = (wood_type or '').strip()
+        if raw_wood.upper().startswith('SKU='):
+            sku = raw_wood.split('=', 1)[1].strip()
+            return cache.materials_by_sku.get(sku)
+
+        base_mat = None
+        overrides = getattr(gc.customizer, 'bom_overrides', None)
+        if isinstance(overrides, dict):
+            mat_ov = overrides.get('materials')
+            if isinstance(mat_ov, dict) and mat_ov.get('edge'):
+                base_mat = cache.materials_by_sku.get(str(mat_ov['edge']).strip())
+
+        if base_mat and (base_mat.common_name or '').strip():
+            pool = list(cache.materials_by_common_name.get(base_mat.common_name.strip(), [base_mat]))
+        else:
+            pool = [
+                m for m in cache.materials_by_id.values()
+                if 'קנט' in f"{m.common_name or ''} {m.name or ''}"
+                   and 'pvc' not in f"{m.common_name or ''} {m.name or ''}".lower()
+            ]
+
+        if not pool:
+            return base_mat
+
+        wood_low = raw_wood.lower()
+        if wood_low:
+            matched = [
+                m for m in pool
+                if (m.color and wood_low in (m.color.name or '').lower())
+                   or wood_low in (m.name or '').lower()
+            ]
+            if matched:
+                pool = matched
+
+        if len(pool) > 1 and target_cm is not None:
+            by_thickness = [
+                m for m in pool
+                if m.thickness is not None and abs(float(m.thickness) - target_cm) < 0.05
+            ]
+            if by_thickness:
+                pool = by_thickness
+
+        if len(pool) > 1:
+            mode_kw = ('סמוי', 'hidden', 'פנימי') if is_hidden else ('גלוי', 'חיצוני', 'outer')
+            by_mode = [
+                m for m in pool
+                if any(kw in f"{m.common_name or ''} {m.name or ''}".lower() for kw in mode_kw)
+            ]
+            if by_mode:
+                pool = by_mode
+
+        return pool[0] if pool else base_mat
+
     def on_init(self, state, gc, cache) -> None:
         spec = state.spec
         if state.phase == 'phase1' or not spec.has_door:
             return
 
         c = gc.customizer
-        state.wood_edge_wood_type = (gc.par1 if gc.par1 not in (None, '') else c.par1_value or '').strip()
+        raw_wood_type = (gc.par1 if gc.par1 not in (None, '') else c.par1_value or '').strip()
 
         edge_type_raw = str(gc.par2 if gc.par2 not in (None, '') else c.par2_value or '').strip().lower()
         is_hidden = any(k in edge_type_raw for k in ('hidden', 'סמוי', 'פנימי'))
@@ -42,16 +108,27 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         custom_thickness_cm = None
         if thickness_raw not in (None, ''):
             try:
-                val = float(thickness_raw)
+                val = float(str(thickness_raw).replace(',', '.'))
                 if val > 0:
                     custom_thickness_cm = val
             except (ValueError, TypeError):
                 pass
 
+        wood_mat = self._resolve_wood_edge_material(state, gc, cache, raw_wood_type, is_hidden, custom_thickness_cm)
+        state.resolved_wood_edge_material = wood_mat
+
+        # Чистое имя породы для подписи (если в par1 был SKU=, берём цвет или имя материала)
+        if raw_wood_type.upper().startswith('SKU=') and wood_mat:
+            wood_label = (wood_mat.color.name if wood_mat.color else wood_mat.name).strip()
+        else:
+            wood_label = raw_wood_type
+        state.wood_edge_wood_type = wood_label
+
         if custom_thickness_cm is not None:
             thickness_cm = custom_thickness_cm
         elif not is_hidden:
-            thickness_cm = 2.0
+            mat_t = float(wood_mat.thickness) if (wood_mat and wood_mat.thickness is not None) else 0.0
+            thickness_cm = mat_t if mat_t > 0 else 2.0
         else:
             thickness_cm = 1.7 if state.is_double else 1.0
 
@@ -68,6 +145,15 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         spec.wood_edge_thickness = thickness_cm
         spec.wood_edge_sides = sides_count
         spec.wood_edge_type = 'hidden' if is_hidden else 'outer'
+
+        # Унифицированные поля канта для спецификации и этикетки (например: קנט בוק [2] или קנט בוק סמוי [1])
+        base_title = f"קנט {wood_label}".strip() if wood_label else (wood_mat.name if wood_mat else "קנט עץ")
+        if is_hidden and 'סמוי' not in base_title:
+            base_title = f"{base_title} סמוי"
+        spec.edge_name = wood_mat.name if wood_mat else base_title
+        spec.edge_thickness = thickness_cm
+        spec.edge_sides = sides_count
+        spec.edge_label = f"{base_title} [{self._fmt_cm(thickness_cm)}]"
 
     def on_geometry(self, state, gc, cache) -> None:
         """Вычитает толщину деревянного канта (в см) из размеров заготовок на пресс."""
@@ -96,30 +182,41 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         spec.press_dimensions = adjusted_press
 
     def on_bom(self, state, gc, cache) -> None:
-        """Добавляет позицию деревянного канта в итоговый список BOM."""
+        """Заменяет дефолтный кант (PVC) в BOM на деревянный кант."""
         spec = state.spec
         if state.phase == 'phase1' or not spec.has_wood_edge:
             return
 
+        wood_mat = state.resolved_wood_edge_material
         we_hw = gc.customizer.hardware
         type_he = 'סמוי' if spec.is_hidden_wood_edge else 'חיצוני'
-        thickness_mm = round(spec.wood_edge_thickness * 10, 1)
-        thickness_disp = int(thickness_mm) if thickness_mm.is_integer() else thickness_mm
-        edge_label = (
-            f"קנט עץ {state.wood_edge_wood_type} "
-            f"({type_he}, {thickness_disp} מ\"מ, {spec.wood_edge_sides} צדדים)"
-        ).strip()
+        thickness_disp = self._fmt_cm(spec.wood_edge_thickness)
 
-        # Идемпотентная замена слота wood_edge (защита от дублирования)
-        spec.bom_items = [b for b in spec.bom_items if b.tag != 'wood_edge']
+        if wood_mat:
+            item_name = f"{wood_mat.name} ({type_he}, {thickness_disp} ס\"מ, {spec.wood_edge_sides} צדדים)"
+            sku = wood_mat.sku or ""
+            common_name = wood_mat.common_name or None
+            item_id = wood_mat.id
+        else:
+            item_name = (
+                f"קנט עץ {state.wood_edge_wood_type} "
+                f"({type_he}, {thickness_disp} ס\"מ, {spec.wood_edge_sides} צדדים)"
+            ).strip()
+            sku = (we_hw.sku or "") if we_hw else ""
+            common_name = None
+            item_id = we_hw.id if we_hw else None
+
+        # Идемпотентная замена слота канта (убираем дефолтный PVC из BOM и старый wood_edge)
+        spec.bom_items = [b for b in spec.bom_items if b.tag not in ('edge', 'wood_edge')]
         spec.bom_items.append(
             SpecBOMItem(
                 type='material',
                 section='קנט עץ',
-                item_name=edge_label,
-                sku=(we_hw.sku or "") if we_hw else "",
+                item_name=item_name,
+                sku=sku,
+                common_name=common_name,
                 quantity=spec.wood_edge_sides,
-                tag='wood_edge',
-                item_id=we_hw.id if we_hw else None,
+                tag='edge',
+                item_id=item_id,
             )
         )

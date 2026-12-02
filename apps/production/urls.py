@@ -30,6 +30,7 @@ urlpatterns = [
 
     # Dev Tools / Режим бога (инспекция и принудительный пересчет батча)
     path('order/<int:pk>/spec-json/', views.spec_json_preview, name='spec-json-preview'),
+    path('orders/<int:pk>/erp-json-preview/', views.order_erp_json_preview, name='order-erp-json-preview'),
     path('order/<int:order_id>/labels-preview/', views.order_labels_preview, name='order-labels-preview'),
     path('order/<int:pk>/rebuild-batch-spec/', views.order_dev_force_rebuild_spec, name='order-rebuild-batch-spec'),
 

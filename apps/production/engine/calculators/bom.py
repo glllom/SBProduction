@@ -6,11 +6,18 @@ from .base import ItemRuntimeState
 from ..cache import OrderReferenceCache
 from ..schemas import SpecBOMItem
 
+HARDWARE_SLOTS = (
+    ('lock', 'מנעול', 'lock'),
+    ('hinges', 'צירים', 'hinge'),
+    ('additional', 'תוספות', 'additional'),
+)
+
 MATERIAL_SLOTS = (
     ('covering', 'כיסוי'),
     ('base', 'בסיס'),
     ('filling', 'מילוי'),
     ('panel_frame', 'panel_frame'),
+    ('edge', 'קנט'),
     ('casing', 'הלבשה'),
     ('frame', 'משקוף'),
     ('profile1', 'פרופיל 1'),
@@ -23,11 +30,10 @@ MATERIAL_SLOTS = (
     ('other5', 'אחר 5'),
 )
 
-HARDWARE_SLOTS = (
-    ('lock', 'מנעול', 'lock'),
-    ('hinges', 'צירים', 'hinge'),
-    ('additional', 'תוספות', 'additional'),
-)
+
+def _format_edge_cm(val: float) -> str:
+    val_r = round(float(val), 2)
+    return str(int(val_r)) if val_r.is_integer() else f"{val_r:g}"
 
 
 def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
@@ -46,6 +52,8 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     for slot_name, label in MATERIAL_SLOTS:
         if not spec.has_frame and slot_name in ('frame', 'casing'):
             continue
+        if not spec.has_door and slot_name == 'edge':
+            continue
 
         material = getattr(bom, slot_name, None)
         if not material:
@@ -55,6 +63,15 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
         qty = _get_consumption(bom, slot_name)
         if qty <= 0 or not resolved_mat:
             continue
+
+        if slot_name == 'edge' and not spec.has_wood_edge:
+            edge_t = float(resolved_mat.thickness) if resolved_mat.thickness is not None else 0.0
+            spec.edge_name = resolved_mat.name
+            spec.edge_thickness = edge_t
+            spec.edge_label = (
+                f"{resolved_mat.name} [{_format_edge_cm(edge_t)}]"
+                if edge_t > 0 else resolved_mat.name
+            )
 
         if slot_name in ('profile1', 'profile2', 'profile3'):
             profiles.append(resolved_mat.name)
@@ -132,7 +149,7 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 
     spec.bom_items = bom_items
     spec.profiles = profiles
-
+    
 
 def _get_consumption(bom, slot_name: str) -> float:
     raw = getattr(bom, f"{slot_name}_consumption", None)
@@ -213,6 +230,24 @@ def _apply_bom_overrides(state: ItemRuntimeState, cache: OrderReferenceCache) ->
             setattr(patched, slot_name, cache.puzzle_presets_by_name[clean_name])
 
     state.effective_bom = patched
+
+    # Если кастомизатор переключил облицовку/пресет на формайку — обновляем finish_type
+    if str(state.spec.finish_type or '').upper() in ('', 'PAINT'):
+        formica_keywords = ('formica', 'פורמייקה', 'פורמיקה', 'hpl')
+        cov = getattr(patched, 'covering', None)
+        cov_preset = getattr(patched, 'covering_preset', None)
+        override_names = [
+            getattr(cov, 'name', '') if cov else '',
+            getattr(cov, 'common_name', '') if cov else '',
+            getattr(cov_preset, 'name', '') if cov_preset else '',
+        ]
+        if any(
+                kw in str(val).lower()
+                for val in override_names
+                if val
+                for kw in formica_keywords
+        ):
+            state.spec.finish_type = 'FORMICA'
 
 
 def _resolve_slot_material(

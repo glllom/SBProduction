@@ -15,7 +15,6 @@
         </defs>
     </svg>
     <style>
-
         .ps-proto-list-wrap {
             background: #f2f6f5;
         }
@@ -44,31 +43,20 @@
             box-shadow: inset 0 0 0 1px var(--sb-primary, #157485);
         }
 
-        .ps-canvas-stage {
-            background: #f8faf9;
-            border: 1px solid var(--sb-border, #dee2e6);
-            border-radius: 0.65rem;
-            padding: 0.9rem;
-            display: flex;
-            flex-direction: column;
-            gap: 1.25rem;
-            align-items: center;
-        }
-
         .ps-layout {
             display: grid;
-            grid-template-columns: 270px minmax(0, 1fr) 310px;
+            grid-template-columns: 330px minmax(0, 1fr);
             gap: 1rem;
             align-items: start;
         }
 
         @media (max-width: 1360px) {
             .ps-layout {
-                grid-template-columns: 245px minmax(0, 1fr) 285px;
+                grid-template-columns: 300px minmax(0, 1fr);
             }
         }
 
-        @media (max-width: 1080px) {
+        @media (max-width: 1024px) {
             .ps-layout {
                 grid-template-columns: 1fr;
             }
@@ -79,8 +67,9 @@
             overflow-y: auto;
         }
 
-        .ps-layers-scroll {
-            max-height: 360px;
+        .ps-layers-scroll,
+        .ps-props-scroll {
+            max-height: 520px;
             overflow-y: auto;
         }
 
@@ -102,7 +91,6 @@
             background: #f0f6f5;
         }
 
-
         .ps-layer-group-hdr {
             display: flex;
             align-items: center;
@@ -121,7 +109,6 @@
             color: var(--sb-primary, #157485);
             background: color-mix(in srgb, var(--sb-primary, #157485) 10%, #ffffff);
         }
-
 
         .ps-side-tabs {
             display: flex;
@@ -155,12 +142,28 @@
             background: #f8faf9;
             border: 1px solid var(--sb-border, #dee2e6);
             border-radius: 0.65rem;
-            padding: 0.75rem;
+            padding: 1.15rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            align-items: stretch;
+        }
+
+        /* Верхний ряд сцены (в RTL: параметры прижаты к правому верхнему углу, Face — слева) */
+        .ps-stage-top {
             display: flex;
             flex-wrap: wrap;
-            gap: 1.25rem;
-            justify-content: center;
+            justify-content: space-between;
             align-items: flex-start;
+            gap: 1.5rem;
+            width: 100%;
+        }
+
+        .ps-params-panel {
+            width: 270px;
+            max-width: 100%;
+            margin: 0;
+            flex-shrink: 0;
         }
 
         .ps-canvas-wrap {
@@ -184,7 +187,6 @@
             border-color: var(--sb-primary, #157485);
         }
 
-
         .ps-fx-badge {
             font-size: 0.7rem;
             font-family: monospace;
@@ -207,21 +209,32 @@
             overflow-y: auto;
         }
 
+        .ps-params-table {
+            table-layout: fixed;
+        }
+
         .ps-params-table th {
-            font-size: 0.72rem;
-            font-weight: 600;
-            color: #64748b;
+            width: 44%;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #475569;
             background: #f8faf9;
-            padding: 0.3rem 0.5rem;
-            border-bottom: 1px solid #e2e8f0;
+            padding: 0.4rem 0.55rem;
+            text-align: center;
+            vertical-align: middle;
         }
 
         .ps-params-table td {
-            padding: 0.26rem 0.5rem;
+            width: 56%;
+            background: #ffffff;
+            padding: 0.35rem 0.5rem;
             vertical-align: middle;
-            font-size: 0.8rem;
         }
 
+        .ps-params-table input {
+            text-align: center;
+            padding-inline: 0.35rem;
+        }
 
         .ps-cmz-checklist {
             max-height: 210px;
@@ -267,56 +280,6 @@
             font-size: 0.72rem;
             font-family: monospace;
             color: #94a3b8;
-        }
-
-
-        .ps-layout {
-            display: grid;
-            grid-template-columns: 330px minmax(0, 1fr);
-            gap: 1rem;
-            align-items: start;
-        }
-
-        @media (max-width: 1360px) {
-            .ps-layout {
-                grid-template-columns: 300px minmax(0, 1fr);
-            }
-        }
-
-        @media (max-width: 1024px) {
-            .ps-layout {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        .ps-layers-scroll,
-        .ps-props-scroll {
-            max-height: 520px;
-            overflow-y: auto;
-        }
-
-        .ps-params-table {
-            table-layout: fixed;
-        }
-
-        .ps-params-table th {
-            font-size: 0.74rem;
-            font-weight: 700;
-            color: #475569;
-            background: #f8faf9;
-            padding: 0.25rem 0.35rem;
-            text-align: center;
-            vertical-align: middle;
-        }
-
-        .ps-params-table td {
-            padding: 0.25rem 0.35rem;
-            vertical-align: middle;
-        }
-
-        .ps-params-table input {
-            text-align: center;
-            padding-inline: 0.25rem;
         }
     </style>
     <div id="puzzle-studio-root"
@@ -798,85 +761,8 @@
                     </div>
                 </div>
             </div>
-            {# 2. Компактная таблица параметров 7×2 сверху + увеличенные SVG-холсты #}
+            {# 2. Область холстов: сверху параметры (правый верхний угол) + увеличенный Face (слева), снизу Sandwich на всю ширину #}
             <div class="d-flex flex-column gap-3">
-                {# Таблица параметров 7×2 (H, W, p1..p5) #}
-                <div class="card overflow-hidden">
-                    <div class="table-responsive">
-                        <table class="table table-sm table-bordered mb-0 ps-params-table" dir="ltr">
-                            <thead>
-                                <tr>
-                                    <th class="font-monospace">H</th>
-                                    <th class="font-monospace">W</th>
-                                    <th class="font-monospace" id="ps-th-p1">p1</th>
-                                    <th class="font-monospace" id="ps-th-p2">p2</th>
-                                    <th class="font-monospace" id="ps-th-p3">p3</th>
-                                    <th class="font-monospace" id="ps-th-p4">p4</th>
-                                    <th class="font-monospace" id="ps-th-p5">p5</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-H"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="210">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-W"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="80">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-p1"
-                                               data-test-param="p1"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="20">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-p2"
-                                               data-test-param="p2"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="10">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-p3"
-                                               data-test-param="p3"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="10">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-p4"
-                                               data-test-param="p4"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="10">
-                                    </td>
-                                    <td>
-                                        <input type="number"
-                                               step="any"
-                                               id="ps-test-p5"
-                                               data-test-param="p5"
-                                               class="form-control form-control-sm py-0 font-monospace"
-                                               value="10">
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                {# Холсты Face и Sandwich (+20%) #}
                 <div class="card">
                     <div class="card-header py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <div class="d-flex align-items-center gap-2 small fw-bold">
@@ -902,22 +788,126 @@
                     </div>
                     <div class="card-body p-2">
                         <div class="ps-canvas-stage" dir="rtl">
-                            {# Face Canvas (+20%): 276 × 552 #}
-                            <div class="ps-canvas-wrap">
-                                <div class="d-flex align-items-center justify-content-between w-100 small">
-                                    <span class="fw-semibold text-secondary">Face (0..100 × 0..200)</span>
-                                    <span class="text-muted" style="font-size: 0.72rem;">דלת: 0..80</span>
+                            {# Верхний ряд: справа вверху параметры (2×7), слева увеличенный холст Face #}
+                            <div class="ps-stage-top">
+                                {# Вертикальная панель параметров H, W, p1..p5 #}
+                                <div class="ps-params-panel">
+                                    <div class="card overflow-hidden">
+                                        <div class="card-header py-2 px-3 d-flex align-items-center justify-content-between">
+                                            <span class="fw-bold small">
+                                                <i class="bi bi-sliders me-1 text-primary"></i>פרמטרים לבדיקה
+                                            </span>
+                                            <span class="text-muted font-monospace" style="font-size: 0.7rem" dir="ltr">H / W / p1–p5</span>
+                                        </div>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered mb-0 ps-params-table" dir="rtl">
+                                                <tbody>
+                                                    <tr>
+                                                        <th class="font-monospace">H</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-H"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="210">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace">W</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-W"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="80">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace" id="ps-th-p1">p1</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-p1"
+                                                                   data-test-param="p1"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="20">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace" id="ps-th-p2">p2</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-p2"
+                                                                   data-test-param="p2"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="10">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace" id="ps-th-p3">p3</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-p3"
+                                                                   data-test-param="p3"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="10">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace" id="ps-th-p4">p4</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-p4"
+                                                                   data-test-param="p4"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="10">
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <th class="font-monospace" id="ps-th-p5">p5</th>
+                                                        <td>
+                                                            <input type="number"
+                                                                   step="any"
+                                                                   id="ps-test-p5"
+                                                                   data-test-param="p5"
+                                                                   dir="ltr"
+                                                                   class="form-control form-control-sm py-1 font-monospace"
+                                                                   value="10">
+                                                        </td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
                                 </div>
-                                <svg id="ps-svg-face"
-                                     class="ps-svg-box active-view"
-                                     viewBox="0 0 100 200"
-                                     width="276"
-                                     height="552"
-                                     data-view="face">
-                                </svg>
+                                {# Face Canvas: увеличен до 330 × 660 #}
+                                <div class="ps-canvas-wrap">
+                                    <div class="d-flex align-items-center justify-content-between w-100 small">
+                                        <span class="fw-semibold text-secondary">Face (0..100 × 0..200)</span>
+                                        <span class="text-muted" style="font-size: 0.72rem;">דלת: 0..80</span>
+                                    </div>
+                                    <svg id="ps-svg-face"
+                                         class="ps-svg-box active-view"
+                                         viewBox="0 0 100 200"
+                                         width="330"
+                                         height="660"
+                                         style="max-width: 100%;
+                                                height: auto"
+                                         data-view="face">
+                                    </svg>
+                                </div>
                             </div>
-                            {# Sandwich Canvas (+20%): min 410px, max 750px #}
-                            <div class="ps-canvas-wrap w-100" style="max-width: 750px">
+                            {# Sandwich Canvas: на всю ширину рабочей зоны #}
+                            <div class="ps-canvas-wrap w-100">
                                 <div class="d-flex align-items-center justify-content-between w-100 small">
                                     <span class="fw-semibold text-secondary">Sandwich (0..450 × 0..80)</span>
                                     <span class="text-muted" style="font-size: 0.72rem;">כותרות: 0..68 | חתך: 68..398</span>

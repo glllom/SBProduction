@@ -36,6 +36,7 @@ class OrderReferenceCache:
     # Materials
     materials_by_id: Dict[int, Material] = field(default_factory=dict)
     materials_by_sku: Dict[str, Material] = field(default_factory=dict)
+    materials_by_common_name: Dict[str, List[Material]] = field(default_factory=dict)
     materials_by_group_color: Dict[Tuple[str, Optional[int]], List[Material]] = field(default_factory=dict)
 
     # Hardware
@@ -126,7 +127,7 @@ class OrderReferenceCache:
             b.product_id: b
             for b in BOM.objects.filter(product_id__in=all_model_ids)
             .select_related(
-                'covering', 'base', 'filling', 'panel_frame', 'casing', 'frame',
+                'covering', 'base', 'filling', 'panel_frame', 'edge', 'casing', 'frame',
                 'profile1', 'profile2', 'profile3',
                 'other1', 'other2', 'other3', 'other4', 'other5',
                 'lock', 'hinges',
@@ -186,6 +187,7 @@ class OrderReferenceCache:
                     customizer_ids.add(c.outward_replacement_id)
 
         # 5. Materials (full catalog is compact; eliminates all per-door sheet/color queries)
+        mats_by_cn: Dict[str, List[Material]] = defaultdict(list)
         mats_by_gc: Dict[Tuple[str, Optional[int]], List[Material]] = defaultdict(list)
         for mat in Material.objects.select_related('color', 'outward_substitute', 'outward_substitute__color').all():
             cache.materials_by_id[mat.id] = mat
@@ -193,9 +195,11 @@ class OrderReferenceCache:
                 cache.materials_by_sku[mat.sku] = mat
             cn = (mat.common_name or '').strip()
             if cn:
+                mats_by_cn[cn].append(mat)
                 mats_by_gc[(cn, mat.color_id)].append(mat)
         for key, mat_list in mats_by_gc.items():
             mat_list.sort(key=lambda m: (float(m.length or 0), float(m.width or 0), m.id))
+        cache.materials_by_common_name = dict(mats_by_cn)
         cache.materials_by_group_color = dict(mats_by_gc)
 
         # 6. Hardware (active catalog with components & machining_feature)

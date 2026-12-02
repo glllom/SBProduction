@@ -183,9 +183,8 @@ class BOMInline(StackedInline):
     verbose_name_plural = 'עץ מוצר (BOM)'
     fk_name = 'product'
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
-
     autocomplete_fields = (
-        'covering', 'base', 'filling', 'panel_frame', 'casing', 'frame',
+        'covering', 'base', 'filling', 'panel_frame', 'edge', 'casing', 'frame',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
         'lock', 'hinges',
@@ -199,6 +198,7 @@ class BOMInline(StackedInline):
                 ('base', 'base_consumption'),
                 ('filling', 'filling_consumption'),
                 ('panel_frame', 'panel_frame_consumption'),
+                ('edge', 'edge_consumption'),
                 ('casing', 'casing_consumption'),
                 ('frame', 'frame_consumption'),
             )
