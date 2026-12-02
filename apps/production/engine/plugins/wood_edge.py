@@ -99,12 +99,13 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
             return
 
         c = gc.customizer
-        raw_wood_type = (gc.par1 if gc.par1 not in (None, '') else c.par1_value or '').strip()
 
-        edge_type_raw = str(gc.par2 if gc.par2 not in (None, '') else c.par2_value or '').strip().lower()
+        # par1 — тип канта (סמוי / גלוי)
+        edge_type_raw = str(gc.par1 if gc.par1 not in (None, '') else c.par1_value or '').strip().lower()
         is_hidden = any(k in edge_type_raw for k in ('hidden', 'סמוי', 'פנימי'))
 
-        thickness_raw = gc.par3 if gc.par3 not in (None, '') else c.par3_value
+        # par2 — толщина канта (в см, применяется только для גלוי)
+        thickness_raw = gc.par2 if gc.par2 not in (None, '') else c.par2_value
         custom_thickness_cm = None
         if thickness_raw not in (None, ''):
             try:
@@ -114,9 +115,21 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
             except (ValueError, TypeError):
                 pass
 
-        # Ивритская подпись породы (из par1_options, например 'beech' -> 'בוק')
+        # par3 — количество сторон (2 / 3 / 4)
+        sides_raw = gc.par3 if gc.par3 not in (None, '') else c.par3_value
+        try:
+            sides_count = int(sides_raw) if sides_raw else 4
+        except (ValueError, TypeError):
+            sides_count = 4
+        if sides_count not in (2, 3, 4):
+            sides_count = 4
+
+        # par4 — порода дерева
+        raw_wood_type = (gc.par4 if gc.par4 not in (None, '') else c.par4_value or '').strip()
+
+        # Ивритская подпись породы (из par4_options, например 'beech' -> 'בוק')
         display_wood = (
-            gc.get_parameter_display_value(1)
+            gc.get_parameter_display_value(4)
             if hasattr(gc, 'get_parameter_display_value')
             else ''
         )
@@ -151,20 +164,12 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
             wood_label = (display_wood or raw_wood_type).strip()
         state.wood_edge_wood_type = wood_label
 
-        # Итоговая толщина (par3 применяется только для גלוי)
+        # Итоговая толщина (par2 применяется только для גלוי)
         mat_t = float(wood_mat.thickness) if (wood_mat and wood_mat.thickness is not None) else 0.0
         if not is_hidden:
             thickness_cm = custom_thickness_cm if custom_thickness_cm is not None else (mat_t if mat_t > 0 else 2.0)
         else:
             thickness_cm = mat_t if mat_t > 0 else (1.7 if state.is_double else 1.0)
-
-        sides_raw = gc.par4 if gc.par4 not in (None, '') else c.par4_value
-        try:
-            sides_count = int(sides_raw) if sides_raw else 4
-        except (ValueError, TypeError):
-            sides_count = 4
-        if sides_count not in (2, 3, 4):
-            sides_count = 4
 
         spec.has_wood_edge = True
         spec.is_hidden_wood_edge = is_hidden
