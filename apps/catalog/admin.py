@@ -111,7 +111,7 @@ class MaterialAdmin(ModelAdmin):
     list_select_related = ('color',)
     list_filter = ('material_type', 'color')
     search_fields = ('name', 'common_name', 'sku')
-    autocomplete_fields = ('outward_substitute',)
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
     fieldsets = (
         ('מידע כללי', {
             'fields': ('name', 'common_name', 'sku', 'material_type', 'color')
@@ -119,8 +119,8 @@ class MaterialAdmin(ModelAdmin):
         ('מידות', {
             'fields': ('thickness', 'length', 'width')
         }),
-        ('מחיר והחלפה', {
-            'fields': ('price_per_unit', 'unit_of_measure', 'outward_substitute')
+        ('מחיר והחלפות', {
+            'fields': ('price_per_unit', 'unit_of_measure', 'substitutes')
         }),
     )
 

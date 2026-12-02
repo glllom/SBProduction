@@ -36,6 +36,35 @@ def _format_edge_cm(val: float) -> str:
     return str(int(val_r)) if val_r.is_integer() else f"{val_r:g}"
 
 
+def apply_bom_substitutes(
+        state: ItemRuntimeState,
+        cache: OrderReferenceCache,
+        condition: str,
+) -> None:
+    """
+    Подменяет все материалы в state.effective_bom, у которых в JSON `substitutes`
+    задан ключ `condition` (например: 'double_door', 'outward', 'acoustic' и т.д.).
+    """
+    bom = state.effective_bom
+    if not bom or not condition:
+        return
+
+    patched = None
+    for slot_name, _ in MATERIAL_SLOTS:
+        mat = getattr(bom, slot_name, None)
+        if not mat:
+            continue
+        cached_mat = cache.materials_by_id.get(mat.id, mat)
+        sub = cache.get_material_substitute(cached_mat, condition)
+        if sub and sub.id != cached_mat.id:
+            if patched is None:
+                patched = copy.copy(bom)
+            setattr(patched, slot_name, sub)
+
+    if patched is not None:
+        state.effective_bom = patched
+
+
 def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     if not state.product or not state.effective_bom:
         return
@@ -149,7 +178,7 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 
     spec.bom_items = bom_items
     spec.profiles = profiles
-    
+
 
 def _get_consumption(bom, slot_name: str) -> float:
     raw = getattr(bom, f"{slot_name}_consumption", None)
@@ -184,8 +213,10 @@ def _resolve_frame_material(state: ItemRuntimeState, cache: OrderReferenceCache)
         return
 
     material = cache.materials_by_id.get(material.id, material)
-    if state.item.opening == 'OUT' and material.outward_substitute:
-        material = material.outward_substitute
+    if state.item.opening == 'OUT':
+        sub = cache.get_material_substitute(material, 'outward')
+        if sub:
+            material = sub
 
     state.resolved_frame_material = material
 
@@ -261,15 +292,24 @@ def _resolve_slot_material(
 
     selected = state.resolved_frame_material or state.group.basic_color_frames
     cn = (material.common_name or '').strip()
+    resolved = None
     if cn and selected:
         if (selected.common_name or '').strip() == cn:
-            return selected
-        if selected.color_id:
+            resolved = selected
+        elif selected.color_id:
             candidates = cache.materials_by_group_color.get((cn, selected.color_id), [])
             if candidates:
-                return candidates[0]
+                resolved = candidates[0]
 
-    return cache.materials_by_id.get(material.id, material)
+    if resolved is None:
+        resolved = cache.materials_by_id.get(material.id, material)
+
+    if state.item.opening == 'OUT':
+        sub = cache.get_material_substitute(resolved, 'outward')
+        if sub:
+            resolved = sub
+
+    return resolved
 
 
 def _append_sized_sheet_items(

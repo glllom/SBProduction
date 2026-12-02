@@ -57,7 +57,7 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         else:
             pool = [
                 m for m in cache.materials_by_id.values()
-                if 'קנט' in f"{m.common_name or ''} {m.name or ''}"
+                if (m.material_type or '').strip().lower() == 'edge'
                    and 'pvc' not in f"{m.common_name or ''} {m.name or ''}".lower()
             ]
 
@@ -114,23 +114,49 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
             except (ValueError, TypeError):
                 pass
 
-        wood_mat = self._resolve_wood_edge_material(state, gc, cache, raw_wood_type, is_hidden, custom_thickness_cm)
+        # Ивритская подпись породы (из par1_options, например 'beech' -> 'בוק')
+        display_wood = (
+            gc.get_parameter_display_value(1)
+            if hasattr(gc, 'get_parameter_display_value')
+            else ''
+        )
+        lookup_wood = (
+            raw_wood_type
+            if raw_wood_type.upper().startswith('SKU=')
+            else (display_wood or raw_wood_type).strip()
+        )
+
+        # Целевая толщина для подбора материала в каталоге
+        if not is_hidden:
+            lookup_cm = custom_thickness_cm if custom_thickness_cm is not None else 2.0
+        else:
+            bom_edge = getattr(getattr(state, 'effective_bom', None), 'edge', None)
+            bom_edge_is_wood = bool(
+                bom_edge
+                and (bom_edge.material_type or '').strip().lower() == 'edge'
+                and 'pvc' not in f"{bom_edge.common_name or ''} {bom_edge.name or ''}".lower()
+            )
+            bom_t = float(bom_edge.thickness) if (bom_edge_is_wood and bom_edge.thickness is not None) else 0.0
+            lookup_cm = bom_t if bom_t > 0 else 1.0
+
+        wood_mat = self._resolve_wood_edge_material(state, gc, cache, lookup_wood, is_hidden, lookup_cm)
+        if wood_mat and state.is_double:
+            wood_mat = cache.get_material_substitute(wood_mat, 'double_door') or wood_mat
         state.resolved_wood_edge_material = wood_mat
 
-        # Чистое имя породы для подписи (если в par1 был SKU=, берём цвет или имя материала)
+        # Чистое имя породы для подписи
         if raw_wood_type.upper().startswith('SKU=') and wood_mat:
             wood_label = (wood_mat.color.name if wood_mat.color else wood_mat.name).strip()
         else:
-            wood_label = raw_wood_type
+            wood_label = (display_wood or raw_wood_type).strip()
         state.wood_edge_wood_type = wood_label
 
-        if custom_thickness_cm is not None:
-            thickness_cm = custom_thickness_cm
-        elif not is_hidden:
-            mat_t = float(wood_mat.thickness) if (wood_mat and wood_mat.thickness is not None) else 0.0
-            thickness_cm = mat_t if mat_t > 0 else 2.0
+        # Итоговая толщина (par3 применяется только для גלוי)
+        mat_t = float(wood_mat.thickness) if (wood_mat and wood_mat.thickness is not None) else 0.0
+        if not is_hidden:
+            thickness_cm = custom_thickness_cm if custom_thickness_cm is not None else (mat_t if mat_t > 0 else 2.0)
         else:
-            thickness_cm = 1.7 if state.is_double else 1.0
+            thickness_cm = mat_t if mat_t > 0 else (1.7 if state.is_double else 1.0)
 
         sides_raw = gc.par4 if gc.par4 not in (None, '') else c.par4_value
         try:
@@ -146,10 +172,13 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         spec.wood_edge_sides = sides_count
         spec.wood_edge_type = 'hidden' if is_hidden else 'outer'
 
-        # Унифицированные поля канта для спецификации и этикетки (например: קנט בוק [2] или קנט בוק סמוי [1])
+        # Унифицированные поля канта для спецификации и этикетки:
+        # קנט בוק גלוי [2] / קנט בוק סמוי [1] / קנט בוק סמוי [1.7]
+        mode_word = 'סמוי' if is_hidden else 'גלוי'
         base_title = f"קנט {wood_label}".strip() if wood_label else (wood_mat.name if wood_mat else "קנט עץ")
-        if is_hidden and 'סמוי' not in base_title:
-            base_title = f"{base_title} סמוי"
+        if mode_word not in base_title:
+            base_title = f"{base_title} {mode_word}"
+
         spec.edge_name = wood_mat.name if wood_mat else base_title
         spec.edge_thickness = thickness_cm
         spec.edge_sides = sides_count

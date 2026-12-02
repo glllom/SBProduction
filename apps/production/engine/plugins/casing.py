@@ -3,7 +3,7 @@
 
 Назначение модуля:
     При активном кастомизаторе CASING заменяет базовый материал слота BOM.casing
-    на его альтернативный материал (Material.outward_substitute) до сборки SpecBOMItem.
+    на альтернативный материал из Material.substitutes['casing'] до сборки SpecBOMItem.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from .registry import BaseCustomizerPlugin, register_customizer
 
 @register_customizer('CASING', label='החלפת הלבשה (שימוש בחומר חלופי)')
 class CasingSubstitutePlugin(BaseCustomizerPlugin):
-    """Переключает материал наличника в effective_bom на outward_substitute."""
+    """Переключает материал наличника в effective_bom по ключу substitutes['casing']."""
 
     priority = 50
 
@@ -25,7 +25,9 @@ class CasingSubstitutePlugin(BaseCustomizerPlugin):
         current_casing = getattr(state.effective_bom, 'casing', None)
         if not current_casing:
             return
-        substitute = getattr(current_casing, 'outward_substitute', None)
+
+        cached_casing = cache.materials_by_id.get(current_casing.id, current_casing)
+        substitute = cache.get_material_substitute(cached_casing, 'casing')
         if not substitute:
             return
 
