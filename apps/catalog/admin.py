@@ -39,7 +39,6 @@ class ProductTypeAdmin(ModelAdmin):
 class FamilyEngineeringRuleInline(StackedInline):
     model = ProductEngineeringRule
     fk_name = 'product_family'
-    exclude = ('product_model',)
     extra = 0
     max_num = 1
     verbose_name_plural = 'כללים הנדסיים למשפחה (JSON)'
@@ -183,9 +182,8 @@ class BOMInline(StackedInline):
     verbose_name_plural = 'עץ מוצר (BOM)'
     fk_name = 'product'
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
-
     autocomplete_fields = (
-        'covering', 'base', 'filling', 'panel_frame', 'casing', 'frame',
+        'covering', 'base', 'filling', 'panel_frame', 'edge', 'casing', 'frame',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
         'lock', 'hinges',
@@ -199,6 +197,7 @@ class BOMInline(StackedInline):
                 ('base', 'base_consumption'),
                 ('filling', 'filling_consumption'),
                 ('panel_frame', 'panel_frame_consumption'),
+                ('edge', 'edge_consumption'),
                 ('casing', 'casing_consumption'),
                 ('frame', 'frame_consumption'),
             )
@@ -214,16 +213,6 @@ class BOMInline(StackedInline):
             )
         }),
     )
-
-
-class ModelEngineeringRuleInline(StackedInline):
-    model = ProductEngineeringRule
-    fk_name = 'product_model'
-    exclude = ('product_family',)
-    extra = 0
-    max_num = 1
-    verbose_name_plural = 'חריגות הנדסיות לדגם (JSON)'
-    formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
 
 @admin.register(ProductModel)
@@ -249,7 +238,7 @@ class ProductAdmin(ModelAdmin):
             'fields': ('required_customizers',)
         }),
     )
-    inlines = [BOMInline, ModelEngineeringRuleInline]
+    inlines = [BOMInline]
 
 
 class CustomizerAdminForm(forms.ModelForm):

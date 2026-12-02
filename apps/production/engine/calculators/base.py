@@ -27,6 +27,7 @@ class ItemRuntimeState:
 
     effective_bom: Optional[BOM] = None
     resolved_frame_material: Optional[Material] = None
+    resolved_wood_edge_material: Optional[Material] = None
 
     is_double: bool = False
     double_door_par1: float = 0.5
@@ -238,16 +239,52 @@ def _populate_base_and_validate(state: ItemRuntimeState, cache: OrderReferenceCa
 def _populate_appearance(state: ItemRuntimeState) -> None:
     group = state.group
     order = state.order
+    product = state.product
+    bom = state.effective_bom
     spec = state.spec
 
-    if group.series:
-        spec.series = group.series.name
-    elif order and order.series:
-        spec.series = order.series.name
+    series_obj = (
+            group.series
+            or (order.series if order else None)
+            or (getattr(product, 'series', None) if product else None)
+    )
+    if series_obj:
+        spec.series = series_obj.name
 
     front = group.front or getattr(order, 'front', None)
     spec.front_name = front.name if front else ""
-    spec.finish_type = getattr(front, 'finish_type', None) or "PAINT"
+    finish_type = str(getattr(front, 'finish_type', None) or "").strip().upper()
+
+    # Если finish_type не задан или стоит дефолтный PAINT — проверяем признаки формайки в BOM / серии / модели
+    if finish_type in ("", "PAINT"):
+        formica_keywords = ("formica", "פורמייקה", "פורמיקה", "hpl")
+        candidates = [
+            spec.series,
+            getattr(series_obj, 'code', '') if series_obj else '',
+            spec.product_name,
+            spec.product_code,
+            spec.front_name,
+        ]
+        if bom:
+            covering = getattr(bom, 'covering', None)
+            covering_preset = getattr(bom, 'covering_preset', None)
+            if covering:
+                candidates.extend([
+                    getattr(covering, 'name', ''),
+                    getattr(covering, 'common_name', ''),
+                ])
+            if covering_preset:
+                candidates.append(getattr(covering_preset, 'name', ''))
+
+        if any(
+                kw in str(val).lower()
+                for val in candidates
+                if val
+                for kw in formica_keywords
+        ):
+            finish_type = "FORMICA"
+
+    spec.finish_type = finish_type or "PAINT"
 
     if front:
         front_short = getattr(front, 'short_name', None) or getattr(front, 'code', None) or front.name

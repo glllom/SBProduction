@@ -23,6 +23,20 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
     Агрегирует список ProductionSpec (или dict-снимков) в карточки пресса
     с подсчётом количества одинаковых заготовок (width × height, шаг 0.5 см).
     """
+    formica_keywords = ('formica', 'פורמייקה', 'פורמיקה', 'hpl')
+
+    def _is_formica_text(val: Any) -> bool:
+        txt = str(val or '').strip().lower()
+        return bool(txt) and any(kw in txt for kw in formica_keywords)
+
+    def _strip_formica_prefix(val: str) -> str:
+        cleaned = val.strip()
+        for prefix in ('פורמייקה:', 'פורמייקה', 'פורמיקה:', 'פורמיקה', 'פורמ:', 'פורמ'):
+            if cleaned.startswith(prefix):
+                cleaned = cleaned[len(prefix):].strip(' :-\u200f\u200e')
+                break
+        return cleaned
+
     groups_map: Dict[tuple, Dict[str, Any]] = {}
 
     for item in items:
@@ -41,26 +55,55 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
             for b in bom_items
             if get_field(b, 'tag') == 'filling' and get_field(b, 'item_name')
         ]
-        panel_frame_names = [
-            _bom_name(b) for b in bom_items if get_field(b, 'tag') == 'panel_frame' and _bom_name(b)
-        ]
+
+        puzzle = get_field(item, 'puzzle_spec', None)
+        face_blocks = get_field(puzzle, 'face_blocks', []) if puzzle else []
+        sandwich_blocks = get_field(puzzle, 'sandwich_blocks', []) if puzzle else []
 
         # Облицовка (при скрытом деревянном канте облицовка клеится позже — не показываем)
-        finish_type = get_field(item, 'finish_type', 'PAINT')
-        covering_names = ''
-        if not is_hidden:
-            if finish_type == 'FORMICA':
-                c_out = str(get_field(item, 'color_panel_outside', '') or '').strip()
-                c_in = str(get_field(item, 'color_panel_inside', '') or '').strip()
-                if c_in and c_in != c_out:
-                    covering_names = f"חוץ: {c_out} / פנים: {c_in}"
-                elif c_out:
-                    covering_names = c_out
-            else:
-                coverings = [_bom_name(b) for b in bom_items if get_field(b, 'tag') == 'covering' and _bom_name(b)]
-                covering_names = coverings[0] if coverings else ''
+        finish_type = str(get_field(item, 'finish_type', 'PAINT') or '').strip().upper()
+        coverings = [_bom_name(b) for b in bom_items if get_field(b, 'tag') == 'covering' and _bom_name(b)]
 
-        raw_components = base_names + filling_names + panel_frame_names
+        is_formica = (
+                finish_type == 'FORMICA'
+                or any(
+            _is_formica_text(v)
+            for v in (
+                get_field(item, 'series', ''),
+                get_field(item, 'product_name', ''),
+                get_field(item, 'front_name', ''),
+                *coverings,
+                *(get_field(b, 'text', '') for b in face_blocks),
+                *(get_field(b, 'text', '') for b in sandwich_blocks),
+                *(get_field(b, 'pattern_name', '') for b in face_blocks),
+                *(get_field(b, 'pattern_name', '') for b in sandwich_blocks),
+            )
+        )
+        )
+
+        covering_names = ''
+        covering_key = ''
+        if not is_hidden:
+            if is_formica:
+                c_out = _strip_formica_prefix(str(get_field(item, 'color_panel_outside', '') or ''))
+                c_in = _strip_formica_prefix(str(get_field(item, 'color_panel_inside', '') or ''))
+                unique_codes = list(dict.fromkeys(c for c in (c_out, c_in) if c))
+
+                if len(unique_codes) == 2:
+                    covering_names = f"פורמ:{unique_codes[0]} / {unique_codes[1]}"
+                    covering_key = "FORMICA:" + "/".join(sorted(unique_codes))
+                elif len(unique_codes) == 1:
+                    covering_names = f"פורמ:{unique_codes[0]}"
+                    covering_key = f"FORMICA:{unique_codes[0]}"
+                else:
+                    covering_names = "פורמ: (לא צוין מספר)"
+                    covering_key = "FORMICA:MISSING"
+            else:
+                covering_names = coverings[0] if coverings else ''
+                covering_key = covering_names
+
+        # panel_frame в текстовую строку не выводим (достаточно на пресете)
+        raw_components = base_names + filling_names
         comp_title = "  |  ".join(dict.fromkeys(filter(None, raw_components))) or get_field(item, 'product_name', '')
 
         # Пресеты кастомизаторов и подпись для группировки
@@ -88,10 +131,6 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
 
         presets_signature = " + ".join(dict.fromkeys(sig_parts))
 
-        puzzle = get_field(item, 'puzzle_spec', None)
-        face_blocks = get_field(puzzle, 'face_blocks', []) if puzzle else []
-        sandwich_blocks = get_field(puzzle, 'sandwich_blocks', []) if puzzle else []
-
         def _blocks_sig(blocks: list) -> tuple:
             return tuple(
                 (
@@ -104,7 +143,7 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
 
         group_key = (
             comp_title,
-            covering_names,
+            covering_key,
             presets_signature,
             _blocks_sig(face_blocks),
             _blocks_sig(sandwich_blocks),

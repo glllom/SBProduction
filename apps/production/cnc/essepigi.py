@@ -77,7 +77,7 @@ class EssepigiDriver(BaseMachineDriver):
         elif completion_date:
             fields[3] = str(completion_date)
 
-        # Габариты (мм)
+        # Габариты панели (мм) и параметры канта (см -> мм)
         base_h = float(ctx.height_mm or 0)
         base_w = float(ctx.width_mm or 0)
         has_rebate = bool(
@@ -88,20 +88,44 @@ class EssepigiDriver(BaseMachineDriver):
         is_paint = bool(ctx.draft.get('is_paint'))
         family_code = str(ctx.draft.get('product_family_code') or '')
 
+        is_hidden_edge = bool(getattr(ctx.spec, 'is_hidden_wood_edge', False))
+        edge_t_cm = float(
+            getattr(ctx.spec, 'edge_thickness', 0)
+            or getattr(ctx.spec, 'wood_edge_thickness', 0)
+            or 0
+        )
+        edge_t_mm = round(edge_t_cm * 10.0, 2) if edge_t_cm > 0 else 0.0
+
+        raw_sides = getattr(ctx.spec, 'edge_sides', None)
+        if raw_sides is None:
+            raw_sides = getattr(ctx.spec, 'wood_edge_sides', 4) if getattr(ctx.spec, 'has_wood_edge', False) else 4
+        edge_sides = int(raw_sides or 0)
+
+        edge_w_mm = round(edge_t_mm * 2.0, 2)
+        edge_h_mm = round(edge_t_mm * max(0, edge_sides - 2), 2)
+        rebate_h_mm = 10.0 if has_rebate else 0.0
+        rebate_w_mm = 20.0 if has_rebate else 0.0
+
         match ctx.label_type:
-            case DoorLabel.LabelType.ROUGHING:
-                final_h = base_h - (10 if has_rebate else 0)
-                final_w = base_w - (20 if has_rebate else 0)
-                raw_h = base_h + 10
-                raw_w = base_w + 10
             case DoorLabel.LabelType.PRE_ROUGHING:
-                final_h = base_h + 10
-                final_w = base_w + 10
-                raw_h = base_h + 20
-                raw_w = base_w + 20
+                # Наклейка 0 (скрытый кант): черновая обгонка до оклейки скрытого канта и облицовки
+                final_h = round(base_h - edge_h_mm, 2)
+                final_w = round(base_w - edge_w_mm, 2)
+                raw_h = round(final_h + 10.0, 2)
+                raw_w = round(final_w + 10.0, 2)
+            case DoorLabel.LabelType.ROUGHING:
+                # Наклейка 1: для нескрытого канта вычитаем толщину (для PVC = 0 -> без изменений);
+                # для скрытого канта размер уже полный (кант приклеен после наклейки 0)
+                deduct_h = 0.0 if is_hidden_edge else edge_h_mm
+                deduct_w = 0.0 if is_hidden_edge else edge_w_mm
+                final_h = round(base_h - rebate_h_mm - deduct_h, 2)
+                final_w = round(base_w - rebate_w_mm - deduct_w, 2)
+                raw_h = round(base_h - deduct_h + 10.0, 2)
+                raw_w = round(base_w - deduct_w + 10.0, 2)
             case _:
-                final_h = base_h - (10 if has_rebate else 0)
-                final_w = base_w - (20 if has_rebate else 0)
+                # Наклейка 2 (FINISHING): финальный размер дверной панели
+                final_h = round(base_h - rebate_h_mm, 2)
+                final_w = round(base_w - rebate_w_mm, 2)
                 raw_h = final_h
                 raw_w = final_w
 
@@ -166,7 +190,7 @@ class EssepigiDriver(BaseMachineDriver):
                 if paint_suffix not in (None, ''):
                     hinge_code += str(paint_suffix).strip()
             fields[16] = _fmt(hinge_code)
-            
+
             # Fields 17..21 - hinge_1..hinge_5 heights (X coordinates, mm)
             hinge_rebate_mm = 10.0 if has_rebate else 0.0
             for idx, h_cm in enumerate((ctx.hinge_heights or [])[:5]):
@@ -192,7 +216,7 @@ class EssepigiDriver(BaseMachineDriver):
             self._fill_machining_slots(fields, ctx, customizer_entries, family_code)
 
         return ",".join(fields)
-
+    
     @staticmethod
     def _collect_customizer_entries(ctx: MachineContext) -> list:
         """Собирает объекты CustomizerMacroFile для обязательных и групповых кастомизаторов."""

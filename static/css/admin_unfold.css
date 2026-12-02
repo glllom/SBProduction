@@ -231,10 +231,28 @@ body.dashboard #content-related {
 #nav-sidebar h2,
 #nav-sidebar [data-sidebar-section-title],
 #nav-sidebar button > span.text-xs {
-    font-size: 0.72rem !important;
+    font-size: 0.85rem !important;
     font-weight: 700 !important;
-    letter-spacing: 0.05em;
-    color: var(--sb-sidebar-section) !important;
+    letter-spacing: -0.01em;
+    color: var(--sb-sidebar-text-strong) !important;
+    border-radius: var(--sb-radius-sm) !important;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#nav-sidebar h2:hover,
+#nav-sidebar [data-sidebar-section-title]:hover {
+    background-color: var(--sb-sidebar-hover) !important;
+    color: var(--sb-primary-text) !important;
+}
+
+#nav-sidebar h2 .material-symbols-outlined {
+    font-size: 1.15rem !important;
+    color: var(--sb-muted) !important;
+    transition: transform 0.15s ease, color 0.15s ease;
+}
+
+#nav-sidebar h2:hover .material-symbols-outlined {
+    color: var(--sb-primary) !important;
 }
 
 #nav-sidebar nav a,
@@ -242,7 +260,7 @@ body.dashboard #content-related {
     position: relative;
     font-size: 0.9rem !important;
     font-weight: 500 !important;
-    color: var(--sb-sidebar-text) !important;
+    color: var(--sb-text-soft) !important;
     border-radius: var(--sb-radius-sm) !important;
     transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -283,7 +301,7 @@ body.dashboard #content-related {
 /* Убираем ложную подсветку ссылки на корень "/" внутри админки */
 #nav-sidebar a[href="/"] {
     background-color: transparent !important;
-    color: var(--sb-sidebar-text) !important;
+    color: var(--sb-text-soft) !important;
     font-weight: 500 !important;
 }
 

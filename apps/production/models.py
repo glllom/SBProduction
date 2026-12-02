@@ -87,6 +87,7 @@ class DoorLabel(models.Model):
     height = models.FloatField('גובה', null=True, blank=True)
     direction = models.CharField('כיוון', max_length=32, blank=True, default='')
     edge_type = models.CharField('סוג קנט', max_length=64, blank=True, default='')
+    edge_sides = models.PositiveSmallIntegerField('מספר צדדי קנט', null=True, blank=True)
     is_paint = models.BooleanField('צביעה', default=False)
 
     lock_name = models.CharField('שם מנעול', max_length=128, blank=True, default='')
@@ -121,7 +122,7 @@ class DoorLabel(models.Model):
 
     def __str__(self):
         return f"{self.order_number} - פריט {self.item_mark} (סוג {self.label_type})"
-
+    
 
 class StationStatus(models.TextChoices):
     PENDING = 'PENDING', 'ממתין'

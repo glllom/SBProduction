@@ -37,6 +37,10 @@ class BOM(models.Model):
                                     related_name='+', verbose_name='מסגרת עץ')
     panel_frame_consumption = _consumption_field('צריכת מסגרת עץ')
 
+    edge = models.ForeignKey('catalog.Material', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='+', verbose_name='קנט')
+    edge_consumption = _consumption_field('צריכת קנט')
+
     filling_preset = models.ForeignKey('engineering.PuzzlePreset', on_delete=models.SET_NULL, null=True, blank=True,
                                        related_name='+', verbose_name='פיקטוגרמה: מילוי')
     panel_frame_preset = models.ForeignKey('engineering.PuzzlePreset', on_delete=models.SET_NULL, null=True, blank=True,

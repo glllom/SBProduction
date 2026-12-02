@@ -4,7 +4,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -537,6 +537,65 @@ def spec_json_preview(request, pk):
         safe=False,
         json_dumps_params={'indent': 2, 'ensure_ascii': False},
     )
+
+
+from collections import defaultdict
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+
+from apps.production.models import OrderSpecificationSnapshot
+
+
+@login_required
+def order_erp_json_preview(request, pk):
+    """
+    Черновой JSON-отчёт по материалам и комплектующим заказа для Priority ERP.
+    Формат: {"SKU": quantity, ...}
+    """
+    order = get_object_or_404(Order, pk=pk)
+    totals = defaultdict(float)
+
+    def _add_qty(sku: str, fallback_name: str, raw_qty) -> None:
+        try:
+            qty = float(raw_qty or 0)
+        except (ValueError, TypeError):
+            return
+        if qty <= 0:
+            return
+        clean_sku = str(sku or '').strip()
+        key = clean_sku if clean_sku else f"NO_SKU: {str(fallback_name or 'unknown').strip()}"
+        totals[key] += qty
+
+    # 1. Комплектующие из складской ведомости (если уже сформирована)
+    warehouse_items = list(order.warehouse_items.all())
+    has_warehouse = bool(warehouse_items)
+    for wh in warehouse_items:
+        _add_qty(wh.sku, wh.name, wh.quantity)
+
+    # 2. Материалы (и фурнитура, если складская ведомость ещё пуста) из последнего снэпшота
+    snapshot = (
+        OrderSpecificationSnapshot.objects.filter(order=order)
+        .order_by('-created_at')
+        .first()
+    )
+    if snapshot and isinstance(snapshot.spec_data, dict):
+        batches = snapshot.spec_data.get('batches') or {}
+        for batch_items in batches.values():
+            for item_spec in batch_items or []:
+                for bi in item_spec.get('bom_items') or []:
+                    bi_type = bi.get('type')
+                    if bi_type == 'material':
+                        _add_qty(bi.get('sku'), bi.get('item_name'), bi.get('quantity'))
+                    elif bi_type == 'hardware' and not has_warehouse:
+                        _add_qty(bi.get('sku'), bi.get('item_name'), bi.get('quantity'))
+
+    # Округляем и убираем лишние .0 для целых чисел
+    result = {}
+    for sku_key in sorted(totals.keys()):
+        val = round(totals[sku_key], 2)
+        result[sku_key] = int(val) if val.is_integer() else val
+
+    return JsonResponse(result, json_dumps_params={'ensure_ascii': False, 'indent': 2})
 
 
 @login_required

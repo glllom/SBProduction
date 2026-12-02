@@ -113,6 +113,12 @@ class ProductionSpec(BaseModel):
     is_double_door: bool = False
     edge_shape: bool = False
 
+    # Edge (unified: BOM default PVC or WoodEdgePlugin override; thickness strictly in cm)
+    edge_name: str = ""
+    edge_label: str = ""
+    edge_thickness: float = 0.0
+    edge_sides: Optional[int] = None
+
     # Wood edge (thickness strictly in cm)
     has_wood_edge: bool = False
     is_hidden_wood_edge: bool = False

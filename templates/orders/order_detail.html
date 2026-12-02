@@ -74,6 +74,13 @@
                                     <i class="bi bi-qr-code ms-2 text-primary"></i>View Label Data
                                 </a>
                             </li>
+                            <li>
+                                <a class="dropdown-item"
+                                   href="{% url 'production:order-erp-json-preview' order.pk %}"
+                                   target="_blank">
+                                    <i class="bi bi-box-seam ms-2 text-success"></i>ERP Materials JSON
+                                </a>
+                            </li>
                             {% if order.status != 'NEW' %}
                                 <li>
                                     <hr class="dropdown-divider">
@@ -85,15 +92,6 @@
                                        data-confirm-title="איפוס סטטוס הזמנה"
                                        data-confirm-variant="warning">
                                         <i class="bi bi-arrow-counterclockwise ms-2"></i>Reset to NEW
-                                    </a>
-                                </li>
-                                <li>
-                                    <a class="dropdown-item text-danger"
-                                       href="{% url 'order-cancel' order.pk %}"
-                                       data-confirm="האם לבטל את ההזמנה?"
-                                       data-confirm-title="ביטול הזמנה"
-                                       data-confirm-variant="danger">
-                                        <i class="bi bi-x-circle ms-2"></i>ביטול הזמנה
                                     </a>
                                 </li>
                             {% endif %}

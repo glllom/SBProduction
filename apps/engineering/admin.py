@@ -32,26 +32,37 @@ JSON_FORMFIELD_OVERRIDES = {
 
 @admin.register(ProductEngineeringRule)
 class ProductEngineeringRuleAdmin(ModelAdmin):
-    list_display = ('id', 'product_family', 'product_model')
-    list_select_related = ('product_family', 'product_model')
-    search_fields = ('product_family__name', 'product_model__name', 'product_model__code')
-    autocomplete_fields = ('product_family', 'product_model')
+    list_display = ('id', 'display_family_code', 'product_family', 'display_series_overrides')
+    list_select_related = ('product_family',)
+    search_fields = ('product_family__name', 'product_family__code')
+    autocomplete_fields = ('product_family',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+
+    @admin.display(description='קוד משפחה', ordering='product_family__code')
+    def display_family_code(self, obj):
+        return obj.product_family.code if obj.product_family_id else '-'
+
+    @admin.display(description='חריגות לפי סדרה (models)')
+    def display_series_overrides(self, obj):
+        models_map = (obj.rules or {}).get('models')
+        if not isinstance(models_map, dict) or not models_map:
+            return '-'
+        return ", ".join(str(k) for k in models_map.keys())
 
 
 @admin.register(BOM)
 class BOMAdmin(ModelAdmin):
-    list_display = ('product', 'lock', 'hinges', 'frame', 'covering', 'filling', 'display_additional_count')
-    list_select_related = ('product', 'lock', 'hinges', 'frame', 'covering', 'filling')
+    list_display = ('product', 'lock', 'hinges', 'frame', 'edge', 'covering', 'filling', 'display_additional_count')
+    list_select_related = ('product', 'lock', 'hinges', 'frame', 'edge', 'covering', 'filling')
     search_fields = (
         'product__name', 'product__code',
         'lock__name', 'lock__sku',
         'hinges__name', 'hinges__sku',
-        'frame__name', 'covering__name',
+        'frame__name', 'edge__name', 'covering__name',
     )
     save_as = True
     autocomplete_fields = (
-        'product', 'covering', 'base', 'filling', 'casing', 'frame', 'panel_frame',
+        'product', 'covering', 'base', 'filling', 'casing', 'frame', 'panel_frame', 'edge',
         'profile1', 'profile2', 'profile3',
         'other1', 'other2', 'other3', 'other4', 'other5',
         'lock', 'hinges',
@@ -68,6 +79,7 @@ class BOMAdmin(ModelAdmin):
                 ('base', 'base_consumption'),
                 ('filling', 'filling_consumption'),
                 ('panel_frame', 'panel_frame_consumption'),
+                ('edge', 'edge_consumption'),
                 ('casing', 'casing_consumption'),
                 ('frame', 'frame_consumption'),
             )
