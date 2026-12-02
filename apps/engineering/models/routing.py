@@ -114,7 +114,7 @@ class ProductionRoute(models.Model):
     products = models.ManyToManyField(
         'catalog.ProductModel',
         related_name='production_routes',
-        verbose_name='מוצרים',
+        verbose_name='תתי-דגמים',
         blank=True,
     )
     active = models.BooleanField('פעיל', default=True)

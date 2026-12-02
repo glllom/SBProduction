@@ -5,7 +5,7 @@ class LockStandardHeight(models.Model):
     product_families = models.ManyToManyField(
         'catalog.ProductFamily',
         related_name='lock_heights',
-        verbose_name='משפחות מוצרים',
+        verbose_name='דגמים',
     )
     locks = models.ManyToManyField(
         'catalog.Hardware',
@@ -49,8 +49,9 @@ class HingeStandardHeight(models.Model):
     product_families = models.ManyToManyField(
         'catalog.ProductFamily',
         related_name='hinge_heights',
-        verbose_name='משפחות מוצרים',
+        verbose_name='דגמים',
     )
+
     hinges = models.ManyToManyField(
         'catalog.Hardware',
         related_name='hinge_heights',

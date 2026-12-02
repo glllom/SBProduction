@@ -44,8 +44,8 @@ class ProductType(models.Model):
     active = models.BooleanField('פעיל', default=True)
 
     class Meta:
-        verbose_name = 'סוג מוצר'
-        verbose_name_plural = 'סוגי מוצרים'
+        verbose_name = 'משפחת מוצרים'
+        verbose_name_plural = 'משפחות מוצרים'
 
     def __str__(self):
         return self.name
@@ -61,7 +61,7 @@ class ProductFamily(models.Model):
         ProductType,
         on_delete=models.PROTECT,
         related_name='families',
-        verbose_name='סוג מוצר'
+        verbose_name='משפחת מוצרים'
     )
     name = models.CharField('שם', max_length=100)
     code = models.CharField('קוד', max_length=32, unique=True)
@@ -79,12 +79,12 @@ class ProductFamily(models.Model):
         max_length=10,
         choices=AllowedDirection.choices,
         default=AllowedDirection.BOTH,
-        help_text="מגביל את כיוון הפתיחה המותר של הדלת למשפחה זו",
+        help_text="מגביל את כיוון הפתיחה המותר של הדלת לדגם זה",
     )
 
     class Meta:
-        verbose_name = 'משפחת מוצרים'
-        verbose_name_plural = 'משפחות מוצרים'
+        verbose_name = 'דגם'
+        verbose_name_plural = 'דגמים'
         unique_together = ('product_type', 'name')
 
     def __str__(self):
@@ -226,19 +226,19 @@ class Hardware(models.Model):
         ProductType,
         blank=True,
         related_name="hardware_items",
-        verbose_name="סוגי מוצרים",
+        verbose_name="משפחות מוצרים",
     )
     product_families = models.ManyToManyField(
         ProductFamily,
         blank=True,
         related_name="hardware_items",
-        verbose_name="משפחות מוצרים",
+        verbose_name="דגמים",
     )
     product_models = models.ManyToManyField(
         "ProductModel",
         blank=True,
         related_name="hardware_items",
-        verbose_name="דגמי מוצרים",
+        verbose_name="תתי-דגמים",
     )
     components = models.ManyToManyField(
         'self',
@@ -356,9 +356,9 @@ class Material(models.Model):
         max_length=20,
     )
 
-    thickness = models.DecimalField('עובי, מ"מ', max_digits=5, decimal_places=2, null=True, blank=True)
-    length = models.DecimalField('אורך סטנדרטי, מ"מ', max_digits=7, decimal_places=2, null=True, blank=True)
-    width = models.DecimalField('רוחב סטנדרטי, מ"מ', max_digits=7, decimal_places=2, null=True, blank=True)
+    thickness = models.DecimalField('עובי, ס"מ', max_digits=5, decimal_places=2, null=True, blank=True)
+    length = models.DecimalField('אורך סטנדרטי, ס"מ', max_digits=7, decimal_places=2, null=True, blank=True)
+    width = models.DecimalField('רוחב סטנדרטי, ס"מ', max_digits=7, decimal_places=2, null=True, blank=True)
     color = models.ForeignKey(Color, on_delete=models.SET_NULL, null=True, blank=True, related_name='materials')
 
     price_per_unit = models.DecimalField('מחיר ליחידה', max_digits=10, decimal_places=2, default=0)
@@ -392,7 +392,7 @@ class ProductModel(models.Model):
         ProductFamily,
         on_delete=models.PROTECT,
         related_name='products',
-        verbose_name='משפחת מוצרים'
+        verbose_name='דגם'
     )
     series = models.ForeignKey(
         Series,
@@ -407,7 +407,7 @@ class ProductModel(models.Model):
         null=True,
         blank=True,
         related_name='derived_models',
-        verbose_name='דגם אב'
+        verbose_name='תת-דגם אב'
     )
     required_customizers = models.ManyToManyField(
         'Customizer',
@@ -417,8 +417,8 @@ class ProductModel(models.Model):
     )
 
     class Meta:
-        verbose_name = 'מוצר'
-        verbose_name_plural = 'מוצרים'
+        verbose_name = 'תת-דגם'
+        verbose_name_plural = 'תתי-דגמים'
         unique_together = ('product_family', 'series')
 
     def __str__(self):
@@ -451,7 +451,7 @@ class ProductModel(models.Model):
         Returns all production stations applicable to this product,
         considering inheritance: Type -> Family -> Series -> Model override.
         """
-        from apps.engineering.models import ProductionRoute;
+        from apps.engineering.models import ProductionRoute
         return ProductionRoute.get_stations_for_product(self)
 
     @property
@@ -524,21 +524,21 @@ class Customizer(models.Model):
         "ProductType",
         blank=True,
         related_name="customizers",
-        verbose_name="סוגי מוצרים",
+        verbose_name="משפחות מוצרים",
     )
     product_families = models.ManyToManyField(
         "ProductFamily",
         blank=True,
         related_name="customizers",
-        verbose_name="משפחות מוצרים",
+        verbose_name="דגמים",
     )
     product_models = models.ManyToManyField(
         "ProductModel",
         blank=True,
         related_name="customizers",
-        verbose_name="דגמי מוצרים",
+        verbose_name="תתי-דגמים",
     )
-
+    
     hardware = models.ForeignKey(
         Hardware,
         on_delete=models.SET_NULL,

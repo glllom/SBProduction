@@ -334,8 +334,8 @@ class OrderItemsGroupForm(TooltipFormMixin, forms.ModelForm):
     )
     product_family = forms.ModelChoiceField(
         queryset=ProductFamily.objects.all(),
-        label='משפחת מוצרים',
-        help_text='משפחת מוצרים לפי סוג המוצר',
+        label='דגם',
+        help_text='דגם לפי משפחת מוצרים',
         required=False,
         widget=TooltipSelect(attrs={'class': 'form-select'})
     )
@@ -555,7 +555,7 @@ class OrderItemsGroupForm(TooltipFormMixin, forms.ModelForm):
                 cleaned_data['quantity'] = self.instance.quantity
                 cleaned_data['basic_color_frames'] = self.instance.basic_color_frames
                 cleaned_data['is_split_installation'] = self.instance.is_split_installation
-    
+
                 if not getattr(self.instance, 'is_panel_color_tbd', False):
                     cleaned_data['panel_paint_option'] = self.instance.panel_paint_option
                     cleaned_data['color_panel_outside'] = self.instance.color_panel_outside
