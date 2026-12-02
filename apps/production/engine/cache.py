@@ -66,6 +66,15 @@ class OrderReferenceCache:
     puzzle_prototypes: Dict[str, PuzzleBlockPrototype] = field(default_factory=dict)
     puzzle_presets_by_name: Dict[str, PuzzlePreset] = field(default_factory=dict)
 
+    def get_material_substitute(self, material: Optional[Material], condition: str) -> Optional[Material]:
+        """Возвращает подменный материал из кэша по условию (outward, double_door и т.д.)."""
+        if not material:
+            return None
+        sku = material.get_substitute_sku(condition)
+        if not sku:
+            return None
+        return self.materials_by_sku.get(sku)
+    
     @classmethod
     def load_for_order(cls, order, items: List[OrderItem], phase: str = 'phase2') -> 'OrderReferenceCache':
         cache = cls()
@@ -180,7 +189,7 @@ class OrderReferenceCache:
         # 5. Materials (full catalog is compact; eliminates all per-door sheet/color queries)
         mats_by_cn: Dict[str, List[Material]] = defaultdict(list)
         mats_by_gc: Dict[Tuple[str, Optional[int]], List[Material]] = defaultdict(list)
-        for mat in Material.objects.select_related('color', 'outward_substitute', 'outward_substitute__color').all():
+        for mat in Material.objects.select_related('color').all():
             cache.materials_by_id[mat.id] = mat
             if mat.sku:
                 cache.materials_by_sku[mat.sku] = mat

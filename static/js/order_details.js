@@ -868,20 +868,28 @@ $(document).ready(function () {
             });
     }
 
-    function updatePar2Visibility($row) {
-        const $par1 = $row.find('.cust-param-input[data-param="par1"]');
-        const $par2Col = $row.find('.col-md-6[data-param-index="2"]');
-        const $par2Input = $par2Col.find('.cust-param-input');
+    function updateConditionalParamsVisibility($row) {
+        for (let i = 1; i <= 4; i++) {
+            const $curr = $row.find('.cust-param-input[data-param="par' + i + '"]');
+            const $nextCol = $row.find('.col-md-6[data-param-index="' + (i + 1) + '"]');
+            if (!$curr.length || !$nextCol.length) continue;
 
-        if ($par1.length && $par2Col.length) {
-            const val = $par1.val() || '';
+            const $nextInput = $nextCol.find('.cust-param-input');
+            const val = $curr.val() || '';
+
             if (val === 'defined' || val.indexOf('DEFINED=') === 0) {
-                $par2Col.hide();
-                if ($par2Input.val() !== '') {
-                    $par2Input.val('').trigger('change');
+                $nextCol.css({
+                    visibility: 'hidden',
+                    'pointer-events': 'none'
+                });
+                if ($nextInput.val() !== '') {
+                    $nextInput.val('').trigger('change');
                 }
             } else {
-                $par2Col.show();
+                $nextCol.css({
+                    visibility: '',
+                    'pointer-events': ''
+                });
             }
         }
     }
@@ -957,7 +965,7 @@ $(document).ready(function () {
                 }
                 $custTableBody.html(html);
                 $custTableBody.find('tr').each(function () {
-                    updatePar2Visibility($(this));
+                    updateConditionalParamsVisibility($(this));
                 });
                 if (window['initTooltips']) window['initTooltips']($custTableBody[0]);
             })
@@ -1148,7 +1156,7 @@ $(document).ready(function () {
         const paramName = $input.data('param');
 
         if (paramName === 'par1') {
-            updatePar2Visibility($input.closest('tr'));
+            updateConditionalParamsVisibility($input.closest('tr'));
         }
         const value = $input.val();
         const groupId = $custModal.data('group-id');

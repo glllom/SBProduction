@@ -267,6 +267,14 @@ class DoorLabelGenerator:
                     or getattr(spec, 'edge_shape', False)
                 )
 
+                disp_w, disp_w_bottom, disp_h = cls._resolve_display_dimensions(
+                    label_type=l_type,
+                    leaf_w=leaf_w,
+                    leaf_w_bottom=leaf_w_bottom,
+                    leaf_h=leaf_h,
+                    spec=spec,
+                )
+
                 draft: Dict[str, Any] = {
                     'order_id': order.id,
                     'order_item_id': item.id,
@@ -278,9 +286,9 @@ class DoorLabelGenerator:
                     'label_type': l_type,
                     'product_family_name': family_name,
                     'product_family_code': family_code,
-                    'width': leaf_w,
-                    'width_bottom': leaf_w_bottom,
-                    'height': leaf_h,
+                    'width': disp_w,
+                    'width_bottom': disp_w_bottom,
+                    'height': disp_h,
                     'direction': direction,
                     'edge_type': edge_label,
                     'edge_sides': edge_sides,
@@ -314,10 +322,55 @@ class DoorLabelGenerator:
                     },
                     state=state,
                     cache=cache,
+                    base_width_cm=leaf_w,
+                    base_height_cm=leaf_h,
                 )
                 drafts.append(draft)
 
         return drafts
+
+    @staticmethod
+    def _resolve_display_dimensions(
+            label_type: int,
+            leaf_w: Optional[float],
+            leaf_w_bottom: Optional[float],
+            leaf_h: Optional[float],
+            spec,
+    ) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+        """
+        Возвращает (width, width_bottom, height) в см для отображения на наклейке:
+          - Наклейка 0 (PRE_ROUGHING): минус кант по активным сторонам;
+          - Наклейка 1 (ROUGHING): минус кант для нескрытого канта, для скрытого — полный размер;
+          - Наклейка 2 (FINISHING): полный конечный размер полотна.
+        Флаг has_rebate здесь не учитывается (он относится только к QR-коду станка).
+        """
+        if label_type == DoorLabel.LabelType.FINISHING:
+            return leaf_w, leaf_w_bottom, leaf_h
+
+        is_hidden_edge = bool(getattr(spec, 'is_hidden_wood_edge', False))
+        if label_type == DoorLabel.LabelType.ROUGHING and is_hidden_edge:
+            return leaf_w, leaf_w_bottom, leaf_h
+
+        edge_t_cm = float(
+            getattr(spec, 'edge_thickness', 0)
+            or getattr(spec, 'wood_edge_thickness', 0)
+            or 0
+        )
+        if edge_t_cm <= 0:
+            return leaf_w, leaf_w_bottom, leaf_h
+
+        raw_sides = getattr(spec, 'edge_sides', None)
+        if raw_sides is None:
+            raw_sides = getattr(spec, 'wood_edge_sides', 4) if getattr(spec, 'has_wood_edge', False) else 4
+        edge_sides = int(raw_sides or 0)
+
+        deduct_w = round(edge_t_cm * 2.0, 2)
+        deduct_h = round(edge_t_cm * max(0, edge_sides - 2), 2)
+
+        disp_w = round(float(leaf_w) - deduct_w, 2) if leaf_w is not None else None
+        disp_w_bottom = round(float(leaf_w_bottom) - deduct_w, 2) if leaf_w_bottom is not None else None
+        disp_h = round(float(leaf_h) - deduct_h, 2) if leaf_h is not None else None
+        return disp_w, disp_w_bottom, disp_h
 
     @staticmethod
     def _cm_to_mm(val: float) -> float:
@@ -379,6 +432,8 @@ class DoorLabelGenerator:
             macros: Optional[Dict[str, Any]] = None,
             state: Any = None,
             cache: Any = None,
+            base_width_cm: Optional[float] = None,
+            base_height_cm: Optional[float] = None,
     ) -> str:
         driver = MachineRegistry.get(machine)
         raw_thickness = float(spec.leaf_thickness or 0)
@@ -387,13 +442,16 @@ class DoorLabelGenerator:
             if 0 < raw_thickness < 15
             else (raw_thickness or 40.0)
         )
+        qr_w_cm = base_width_cm if base_width_cm is not None else (draft.get('width') or spec.width or 0)
+        qr_h_cm = base_height_cm if base_height_cm is not None else (draft.get('height') or spec.height or 0)
+
         ctx = MachineContext(
             order_number=str(draft.get('order_number') or ''),
             item_mark=str(draft.get('item_mark') or '1'),
             label_type=int(label_type),
             leaf_role=int(draft.get('leaf_role', DoorLabel.LeafRole.SINGLE)),
-            width_mm=cls._cm_to_mm(float(draft.get('width') or spec.width or 0)),
-            height_mm=cls._cm_to_mm(float(draft.get('height') or spec.height or 0)),
+            width_mm=cls._cm_to_mm(float(qr_w_cm)),
+            height_mm=cls._cm_to_mm(float(qr_h_cm)),
             thickness_mm=thickness_mm,
             edge_type=str(draft.get('edge_type') or spec.wood_edge_type or 'STANDARD'),
             rebate=rebate,

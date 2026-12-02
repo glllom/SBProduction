@@ -12,12 +12,13 @@
 
 from __future__ import annotations
 
+from apps.production.engine.calculators.bom import apply_bom_substitutes
 from .registry import BaseCustomizerPlugin, register_customizer
 
 
 @register_customizer('DOUBLE_DOOR', label='דלת כפולה (חלוקת כנפיים)')
 class DoubleDoorPlugin(BaseCustomizerPlugin):
-    """Разбирает параметры деления створок и активирует режим двустворчатой двери."""
+    """Разбирает параметры деления створок, активирует режим двустворчатой двери и применяет подмены BOM."""
 
     priority = 10
 
@@ -37,3 +38,5 @@ class DoubleDoorPlugin(BaseCustomizerPlugin):
             state.double_door_par2 = float(par2_str) if par2_str else 0.0
         except (ValueError, TypeError):
             state.double_door_par2 = 0.0
+
+        apply_bom_substitutes(state, cache, 'double_door')
