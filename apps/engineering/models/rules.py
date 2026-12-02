@@ -22,7 +22,7 @@ class ProductEngineeringRule(models.Model):
         'catalog.ProductFamily',
         on_delete=models.CASCADE,
         related_name='engineering_rule',
-        verbose_name='משפחת מוצרים',
+        verbose_name='דגם',
     )
     rules = models.JSONField(
         'כללי הנדסה וגיאומטריה (JSON)',
@@ -30,18 +30,18 @@ class ProductEngineeringRule(models.Model):
         blank=True,
         help_text=(
             'מידות ומרווחים בס"מ (ערכים חיוביים). '
-            'שורש ה-JSON חל על כל המשפחה; לחריגות לפי סדרה הוסף מפתח "models": {"LINEA": {...}}.'
+            'שורש ה-JSON חל על כל הדגם; לחריגות לפי סדרה הוסף מפתח "models": {"LINEA": {...}}.'
         ),
     )
 
     class Meta:
         db_table = 'engineering_product_rules'
-        verbose_name = 'כלל הנדסי למשפחה'
-        verbose_name_plural = 'כללים הנדסיים למשפחות'
+        verbose_name = 'כלל הנדסי לדגם'
+        verbose_name_plural = 'כללים הנדסיים לדגמים'
 
     def __str__(self):
         if self.product_family_id:
-            return f"כלל למשפחה: {self.product_family.name}"
+            return f"כלל לדגם: {self.product_family.name}"
         return f"כלל הנדסי #{self.pk}"
 
     @staticmethod
@@ -115,7 +115,7 @@ class ProductEngineeringRule(models.Model):
             if not key_clean or key_clean.upper() not in valid_series_upper:
                 allowed = ", ".join(sorted(valid_series_upper.values()))
                 raise ValidationError({
-                    'rules': f'סדרה לא תקינה תחת "models": "{series_key}". סדרות מותרות למשפחה זו: {allowed}'
+                    'rules': f'סדרה לא תקינה תחת "models": "{series_key}". סדרות מותרות לדגם זה: {allowed}'
                 })
 
             if not isinstance(override, dict):
@@ -132,9 +132,7 @@ class ProductEngineeringRule(models.Model):
             try:
                 EngineeringRulesConfig.model_validate(merged)
             except PydanticValidationError as exc:
-                raise ValidationError({
-                    'rules': f'שגיאה בחריגות של הסדרה "{series_key}": {exc}'
-                })
+                raise ValidationError({'rules': f"שגיאה בכללי הבסיס של הדגם: {exc}"})
 
     @classmethod
     def resolve_for_product(cls, product_model) -> EngineeringRulesConfig:

@@ -18,7 +18,7 @@ class BOM(models.Model):
         'catalog.ProductModel',
         on_delete=models.CASCADE,
         related_name='bom',
-        verbose_name='דגם מוצר',
+        verbose_name='תת-דגם',
     )
 
     covering = models.ForeignKey('catalog.Material', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',

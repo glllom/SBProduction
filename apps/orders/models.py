@@ -476,7 +476,7 @@ class OrderItemsGroup(models.Model):
             if self.product and should_sync_items:
                 self.auto_populate_required_customizers()
                 sync_group_items(self)
-                
+
     def delete(self, *args, **kwargs):
         from apps.orders.services import recalculate_item_marks
 
@@ -718,7 +718,7 @@ class GroupSpecification(models.Model):
     description = models.TextField(blank=True, null=True, verbose_name="תיאור")
     product = models.ForeignKey(
         "catalog.ProductModel", on_delete=models.PROTECT,
-        related_name="saved_specifications", verbose_name="דגם מוצר",
+        related_name="saved_specifications", verbose_name="תת-דגם",
     )
     series = models.ForeignKey('catalog.Series', on_delete=models.SET_NULL, blank=True, null=True, verbose_name="סדרה")
     front = models.ForeignKey('catalog.Front', on_delete=models.SET_NULL, blank=True, null=True,

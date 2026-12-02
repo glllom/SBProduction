@@ -41,7 +41,7 @@ class FamilyEngineeringRuleInline(StackedInline):
     fk_name = 'product_family'
     extra = 0
     max_num = 1
-    verbose_name_plural = 'כללים הנדסיים למשפחה (JSON)'
+    verbose_name_plural = 'כללים הנדסיים לדגם (JSON)'
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
 

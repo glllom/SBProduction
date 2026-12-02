@@ -38,7 +38,7 @@ class ProductEngineeringRuleAdmin(ModelAdmin):
     autocomplete_fields = ('product_family',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
-    @admin.display(description='קוד משפחה', ordering='product_family__code')
+    @admin.display(description='קוד דגם', ordering='product_family__code')
     def display_family_code(self, obj):
         return obj.product_family.code if obj.product_family_id else '-'
 
@@ -146,7 +146,7 @@ class LockStandardHeightAdmin(ModelAdmin):
     def display_families(self, obj):
         return ", ".join(f.name for f in obj.product_families.all()) or '-'
 
-    display_families.short_description = 'משפחות מוצרים'
+    display_families.short_description = 'דגמים'
 
 
 @admin.register(HingeStandardHeight)
@@ -175,7 +175,7 @@ class HingeStandardHeightAdmin(ModelAdmin):
     def display_families(self, obj):
         return ", ".join(f.name for f in obj.product_families.all()) or '-'
 
-    display_families.short_description = 'משפחות מוצרים'
+    display_families.short_description = 'דגמים'
 
     def display_heights(self, obj):
         vals = [getattr(obj, f'value{i}', None) for i in range(1, 6)]
@@ -277,7 +277,7 @@ class ProductionRouteAdmin(ModelAdmin):
         products = list(obj.products.all())
         return ", ".join(p.name for p in products[:5]) + ("..." if len(products) > 5 else "")
 
-    display_products.short_description = 'מוצרים'
+    display_products.short_description = 'תתי-דגמים'
 
 
 @admin.register(PuzzleBlockPrototype)
@@ -346,7 +346,7 @@ class HardwareMacroFileAdmin(ModelAdmin):
     save_as = True
     fieldsets = (
         ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'params', 'description')}),
-        ('שיוך לפרזול ומשפחות', {'fields': ('hardware', 'door_families')}),
+        ('שיוך לפרזול ודגמים', {'fields': ('hardware', 'door_families')}),
     )
     formfield_overrides = {
         models.JSONField: {'widget': JSONEditorWidget},
@@ -364,7 +364,7 @@ class HardwareMacroFileAdmin(ModelAdmin):
     def display_families(self, obj):
         return ", ".join(f.name for f in obj.door_families.all()) or '-'
 
-    display_families.short_description = 'משפחות דלתות'
+    display_families.short_description = 'דגמי דלתות'
 
 
 @admin.register(CustomizerMacroFile)
