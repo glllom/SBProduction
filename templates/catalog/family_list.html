@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block page_title %}משפחות מוצרים{% endblock %}
+{% block page_title %}דגמים{% endblock %}
 {% block content %}
     <div class="sb-page-header d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div class="d-flex align-items-center gap-3">
             <span class="sb-stat-icon sb-accent"><i class="bi bi-diagram-3"></i></span>
-            <h2 class="sb-page-title h4 mb-0">משפחות מוצרים</h2>
+            <h2 class="sb-page-title h4 mb-0">דגמים</h2>
         </div>
         <button class="btn btn-primary"
                 data-bs-toggle="tooltip"
-                title="הוספת משפחת מוצרים חדשה">
-            <i class="bi bi-plus-lg ms-2"></i>הוסף משפחה
+                title="הוספת דגם חדש">
+            <i class="bi bi-plus-lg ms-2"></i>הוסף דגם
         </button>
     </div>
     <div class="card border shadow-sm rounded-4 overflow-hidden">
@@ -18,13 +18,11 @@
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th class="ps-4 fw-semibold"
-                                data-bs-toggle="tooltip"
-                                title="שם משפחת המוצרים">שם</th>
+                            <th class="ps-4 fw-semibold" data-bs-toggle="tooltip" title="שם הדגם">שם</th>
                             <th class="fw-semibold" data-bs-toggle="tooltip" title="קוד מקוצר">קוד</th>
                             <th class="fw-semibold"
                                 data-bs-toggle="tooltip"
-                                title="סוג המוצר המשויך למשפחה זו">סוג מוצר</th>
+                                title="משפחת המוצרים המשויכת לדגם זה">משפחת מוצרים</th>
                             <th class="text-end pe-4 fw-semibold"
                                 data-bs-toggle="tooltip"
                                 title="פעולות אפשריות">פעולות</th>
@@ -39,7 +37,7 @@
                                 <td>
                                     <span class="badge bg-secondary-subtle text-secondary-emphasis font-monospace fw-normal"
                                           data-bs-toggle="tooltip"
-                                          title="קוד משפחה: {{ family.code|default:'ללא קוד' }}">{{ family.code|default:"-" }}</span>
+                                          title="קוד דגם: {{ family.code|default:'ללא קוד' }}">{{ family.code|default:"-" }}</span>
                                 </td>
                                 <td data-bs-toggle="tooltip"
                                     title="{{ family.product_type.description|default:family.product_type.name }}">
@@ -48,7 +46,7 @@
                                 <td class="text-end pe-4">
                                     <button class="btn btn-outline-secondary btn-sm sb-icon-btn d-inline-flex align-items-center justify-content-center p-0"
                                             data-bs-toggle="tooltip"
-                                            title="עריכת משפחת מוצרים: {{ family.name }}">
+                                            title="עריכת דגם: {{ family.name }}">
                                         <i class="bi bi-pencil"></i>
                                     </button>
                                 </td>

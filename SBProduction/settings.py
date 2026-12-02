@@ -319,17 +319,17 @@ UNFOLD = {
                 'collapsible': True,
                 'items': [
                     {
-                        'title': 'מוצרים (דגמים ו-BOM)',
+                        'title': 'תתי-דגמים ו-BOM',
                         'icon': 'door_front',
                         'link': reverse_lazy('admin:catalog_productmodel_changelist'),
                     },
                     {
-                        'title': 'משפחות מוצרים',
+                        'title': 'דגמים',
                         'icon': 'category',
                         'link': reverse_lazy('admin:catalog_productfamily_changelist'),
                     },
                     {
-                        'title': 'סוגי מוצרים',
+                        'title': 'משפחות מוצרים',
                         'icon': 'label',
                         'link': reverse_lazy('admin:catalog_producttype_changelist'),
                     },

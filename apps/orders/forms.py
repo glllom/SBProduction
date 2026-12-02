@@ -151,14 +151,14 @@ class OrderItemForm(TooltipFormMixin, forms.ModelForm):
             pass
         else:
             if not cleaned_data.get('width'):
-                self.add_error('width', 'רוחב נדרש עבור סוג מוצר זה')
+                self.add_error('width', 'רוחב נדרש עבור דגם זה')
             if not cleaned_data.get('height'):
-                self.add_error('height', 'גובה נדרש עבור סוג מוצר זה')
+                self.add_error('height', 'גובה נדרש עבור דגם זה')
 
         # 2. Wall thickness dependency
         if product_family.has_frame:
             if not cleaned_data.get('wall'):
-                self.add_error('wall', 'עובי קיר נדרש עבור סוג מוצר זה')
+                self.add_error('wall', 'עובי קיר נדרש עבור דגם זה')
         else:
             cleaned_data['wall'] = None
 
@@ -327,8 +327,8 @@ class OrderItemsGroupForm(TooltipFormMixin, forms.ModelForm):
     instance: OrderItemsGroup
     product_type = forms.ModelChoiceField(
         queryset=ProductType.objects.filter(active=True),
-        label='סוג מוצר',
-        help_text='סוג המוצר (דלתות פנים, דלתות כניסה וכו\')',
+        label='משפחת מוצרים',
+        help_text='משפחת המוצרים (דלתות פנים, דלתות כניסה וכו\')',
         required=False,
         widget=TooltipSelect(attrs={'class': 'form-select'})
     )

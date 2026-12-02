@@ -281,7 +281,7 @@ $(document).ready(function () {
             $groupModal.find('input[name="is_split_installation"]').removeAttr('data-initial-split').prop('checked', false);
             $groupModal.find('.alert-grace-period').remove();
             $groupModal.find('select').removeAttr('data-initial-value');
-            $groupModal.find('.product-info-display').html('<small class="text-secondary">בחר סדרה ומשפחה לחיפוש מוצר...</small>');
+            $groupModal.find('.product-info-display').html('<small class="text-secondary">בחר סדרה ודגם לחיפוש תת-דגם...</small>');
 
             if (orderSeriesId) {
                 $groupModal.find('select[name="series"]').val(orderSeriesId).trigger('change');
@@ -357,8 +357,8 @@ $(document).ready(function () {
         const quantity = $groupModal.find('input[name="quantity"]').val();
 
         const missingFields = [];
-        if (!productType) missingFields.push('סוג מוצר');
-        if (!productFamily) missingFields.push('משפחת מוצר');
+        if (!productType) missingFields.push('משפחת מוצרים');
+        if (!productFamily) missingFields.push('דגם');
         if (!series) missingFields.push('סדרה');
         if (!front) missingFields.push('חזית');
         if (!quantity || parseInt(quantity, 10) <= 0) missingFields.push('כמות תקינה');
@@ -546,7 +546,7 @@ $(document).ready(function () {
 
         if (!seriesId || !familyId) {
             if ($display.length) {
-                $display.html('<small class="text-muted">בחר סדרה ומשפחה לחיפוש מוצר...</small>');
+                $display.html('<small class="text-muted">בחר סדרה ודגם לחיפוש תת-דגם...</small>');
             }
             if ($productSelect.val() !== '') {
                 $productSelect.val('');
@@ -612,7 +612,7 @@ $(document).ready(function () {
                     $visibleSubmitBtns.prop('disabled', false);
                 } else {
                     if ($display.length) {
-                        $display.html('<span class="text-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i> מוצר לא נמצא לשילוב זה</span>');
+                        $display.html('<span class="text-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i> תת-דגם לא נמצא לשילוב זה</span>');
                     }
                     if ($productSelect.val() !== '') {
                         $productSelect.val('');
@@ -1346,7 +1346,7 @@ $(document).ready(function () {
                 '</div>' +
                 '<div class="card-body py-2">' + descHtml +
                 '<div class="small mb-2">' +
-                '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-muted">דגם מוצר:</span><span class="fw-bold">' + (spec['product_name'] || '-') + '</span></div>' +
+                '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-muted">תת-דגם:</span><span class="fw-bold">' + (spec['product_name'] || '-') + '</span></div>' +
                 '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-muted">סדרה / חזית:</span><span>' + (spec['series_name'] || '-') + ' / ' + (spec['front_name'] || '-') + '</span></div>' +
                 '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-muted">משקוף בסיסי:</span><span>' + (spec['basic_color_frames_name'] || 'סטנדרט') + '</span></div>' +
                 '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-muted">צביעת כנף:</span><span>' + (spec['panel_paint_option_display'] || '-') + panelColorHtml + '</span></div>' +
