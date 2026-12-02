@@ -2,9 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from django.db.models import Q
-
-from apps.catalog.models import Customizer, Hardware, Material, ProductModel
+from apps.catalog.models import Customizer, Hardware, Material, ProductModel, Series
 from apps.engineering.models import (
     BOM,
     CustomizerMacroFile,
@@ -20,7 +18,7 @@ from apps.engineering.models import (
     PuzzleBlockPrototype,
     PuzzlePreset,
 )
-from apps.engineering.schemas import EngineeringRulesConfig, deep_merge_rules
+from apps.engineering.schemas import EngineeringRulesConfig
 from apps.orders.models import OrderItem, OrderItemsGroupCustomizer
 
 
@@ -92,34 +90,27 @@ class OrderReferenceCache:
             if group.product:
                 products_by_id[group.product_id] = group.product
                 family_ids.add(group.product.product_family_id)
-                if group.product.parent_model_id:
-                    family_ids.add(group.product.product_family_id)
 
         product_ids = set(products_by_id.keys())
         parent_ids = {p.parent_model_id for p in products_by_id.values() if p.parent_model_id}
         all_model_ids = product_ids | parent_ids
 
-        # 1. Engineering rules (Family -> Parent -> Model)
+        # 1. Engineering rules (Family root -> models[series.name])
         family_rules_map: Dict[int, dict] = {}
-        model_rules_map: Dict[int, dict] = {}
-        if family_ids or all_model_ids:
-            rules_qs = ProductEngineeringRule.objects.filter(
-                Q(product_family_id__in=family_ids) | Q(product_model_id__in=all_model_ids)
-            )
-            for r in rules_qs:
-                if r.product_family_id:
-                    family_rules_map[r.product_family_id] = r.rules or {}
-                elif r.product_model_id:
-                    model_rules_map[r.product_model_id] = r.rules or {}
+        if family_ids:
+            for r in ProductEngineeringRule.objects.filter(product_family_id__in=family_ids):
+                family_rules_map[r.product_family_id] = r.rules or {}
+
+        series_ids = {p.series_id for p in products_by_id.values() if p.series_id}
+        series_name_by_id: Dict[int, str] = (
+            dict(Series.objects.filter(id__in=series_ids).values_list('id', 'name'))
+            if series_ids else {}
+        )
 
         for pid, prod in products_by_id.items():
-            merged: dict = {}
-            if prod.product_family_id in family_rules_map:
-                merged = deep_merge_rules(merged, family_rules_map[prod.product_family_id])
-            if prod.parent_model_id and prod.parent_model_id in model_rules_map:
-                merged = deep_merge_rules(merged, model_rules_map[prod.parent_model_id])
-            if pid in model_rules_map:
-                merged = deep_merge_rules(merged, model_rules_map[pid])
+            raw_family_rules = family_rules_map.get(prod.product_family_id) or {}
+            series_name = series_name_by_id.get(prod.series_id) if prod.series_id else None
+            merged = ProductEngineeringRule.resolve_rules_dict(raw_family_rules, series_name=series_name)
             cache.rules_by_product[pid] = EngineeringRulesConfig.model_validate(merged)
 
         # 2. BOMs (with parent fallback)

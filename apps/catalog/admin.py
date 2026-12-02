@@ -39,7 +39,6 @@ class ProductTypeAdmin(ModelAdmin):
 class FamilyEngineeringRuleInline(StackedInline):
     model = ProductEngineeringRule
     fk_name = 'product_family'
-    exclude = ('product_model',)
     extra = 0
     max_num = 1
     verbose_name_plural = 'כללים הנדסיים למשפחה (JSON)'
@@ -216,16 +215,6 @@ class BOMInline(StackedInline):
     )
 
 
-class ModelEngineeringRuleInline(StackedInline):
-    model = ProductEngineeringRule
-    fk_name = 'product_model'
-    exclude = ('product_family',)
-    extra = 0
-    max_num = 1
-    verbose_name_plural = 'חריגות הנדסיות לדגם (JSON)'
-    formfield_overrides = JSON_FORMFIELD_OVERRIDES
-
-
 @admin.register(ProductModel)
 class ProductAdmin(ModelAdmin):
     list_display = (
@@ -249,7 +238,7 @@ class ProductAdmin(ModelAdmin):
             'fields': ('required_customizers',)
         }),
     )
-    inlines = [BOMInline, ModelEngineeringRuleInline]
+    inlines = [BOMInline]
 
 
 class CustomizerAdminForm(forms.ModelForm):

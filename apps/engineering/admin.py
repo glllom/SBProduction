@@ -32,11 +32,22 @@ JSON_FORMFIELD_OVERRIDES = {
 
 @admin.register(ProductEngineeringRule)
 class ProductEngineeringRuleAdmin(ModelAdmin):
-    list_display = ('id', 'product_family', 'product_model')
-    list_select_related = ('product_family', 'product_model')
-    search_fields = ('product_family__name', 'product_model__name', 'product_model__code')
-    autocomplete_fields = ('product_family', 'product_model')
+    list_display = ('id', 'display_family_code', 'product_family', 'display_series_overrides')
+    list_select_related = ('product_family',)
+    search_fields = ('product_family__name', 'product_family__code')
+    autocomplete_fields = ('product_family',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+
+    @admin.display(description='קוד משפחה', ordering='product_family__code')
+    def display_family_code(self, obj):
+        return obj.product_family.code if obj.product_family_id else '-'
+
+    @admin.display(description='חריגות לפי סדרה (models)')
+    def display_series_overrides(self, obj):
+        models_map = (obj.rules or {}).get('models')
+        if not isinstance(models_map, dict) or not models_map:
+            return '-'
+        return ", ".join(str(k) for k in models_map.keys())
 
 
 @admin.register(BOM)
@@ -109,7 +120,7 @@ class BOMAdmin(ModelAdmin):
         return f"{preview} (+{len(items) - 3})" if len(items) > 3 else preview
 
     display_additional_count.short_description = 'תוספות ב-BOM'
-    
+
 
 @admin.register(LockStandardHeight)
 class LockStandardHeightAdmin(ModelAdmin):
