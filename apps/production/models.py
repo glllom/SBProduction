@@ -80,7 +80,7 @@ class DoorLabel(models.Model):
     print_count = models.PositiveIntegerField('מספר הדפסות', default=0)
     last_printed_at = models.DateTimeField('הודפס לאחרונה', null=True, blank=True)
 
-    product_family_name = models.CharField(max_length=128, blank=True, default='', verbose_name='קוד משפחת מוצרים')
+    product_family_name = models.CharField(max_length=128, blank=True, default='', verbose_name='דגם')
 
     width = models.FloatField('רוחב', null=True, blank=True)
     width_bottom = models.FloatField(null=True, blank=True, verbose_name='רוחב תחתון')
@@ -106,7 +106,7 @@ class DoorLabel(models.Model):
     qr_payload = models.TextField('מטען QR', blank=True, default='')
     created_at = models.DateTimeField('זמן יצירה', auto_now_add=True)
 
-    product_family_code = models.CharField(max_length=128, blank=True, default='', verbose_name='משפחת מוצרים')
+    product_family_code = models.CharField(max_length=128, blank=True, default='', verbose_name='קוד דגם')
     front_program_code = models.CharField(max_length=100, blank=True, default="",
                                           verbose_name="תוכנית חריטה/חזית (CNC)")
 

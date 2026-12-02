@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase, Client
+from django.test import TestCase, Client, SimpleTestCase
 from django.urls import reverse
 
 from apps.accounts.models import UserRole
@@ -8,8 +8,27 @@ from apps.orders.models import (
     Order, OrderItemsGroup, OrderItem, OrderItemsGroupCustomizer,
     GroupSpecification, OrderStatus, OpeningSide, OpeningType
 )
+from apps.orders.forms import OrderItemsGroupForm
+from apps.production.models import DoorLabel
 
 User = get_user_model()
+
+
+class ProductHierarchyDisplayLabelTests(SimpleTestCase):
+    def test_model_and_form_labels_follow_product_hierarchy(self):
+        self.assertEqual(ProductType._meta.verbose_name, 'משפחת מוצרים')
+        self.assertEqual(ProductFamily._meta.verbose_name, 'דגם')
+        self.assertEqual(ProductModel._meta.verbose_name, 'תת-דגם')
+        self.assertEqual(ProductFamily._meta.get_field('product_type').verbose_name, 'משפחת מוצרים')
+        self.assertEqual(ProductModel._meta.get_field('product_family').verbose_name, 'דגם')
+        self.assertEqual(ProductModel._meta.get_field('parent_model').verbose_name, 'תת-דגם אב')
+        self.assertEqual(OrderItemsGroup._meta.get_field('product').verbose_name, 'תת-דגם')
+        self.assertEqual(OrderItemsGroupForm.base_fields['product_type'].label, 'משפחת מוצרים')
+        self.assertEqual(OrderItemsGroupForm.base_fields['product_family'].label, 'דגם')
+
+    def test_production_labels_name_and_code_as_product_family(self):
+        self.assertEqual(DoorLabel._meta.get_field('product_family_name').verbose_name, 'דגם')
+        self.assertEqual(DoorLabel._meta.get_field('product_family_code').verbose_name, 'קוד דגם')
 
 
 class GroupDuplicationAndSpecificationTests(TestCase):

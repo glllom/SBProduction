@@ -13,16 +13,16 @@
                         <div class="col-md-6">
                             <label class="form-label fw-semibold"
                                    data-bs-toggle="tooltip"
-                                   title="{{ group_form.product_type.help_text|default:'סוג המוצר' }}">
-                                סוג מוצר <i class="bi bi-info-circle help-hint-icon"></i>
+                                   title="{{ group_form.product_type.help_text|default:'משפחת המוצרים' }}">
+                                משפחת מוצרים <i class="bi bi-info-circle help-hint-icon"></i>
                             </label>
                             {{ group_form.product_type }}
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold"
                                    data-bs-toggle="tooltip"
-                                   title="{{ group_form.product_family.help_text|default:'משפחת המוצרים' }}">
-                                משפחת מוצרים <i class="bi bi-info-circle help-hint-icon"></i>
+                                   title="{{ group_form.product_family.help_text|default:'דגם' }}">
+                                דגם <i class="bi bi-info-circle help-hint-icon"></i>
                             </label>
                             {{ group_form.product_family }}
                         </div>
@@ -55,11 +55,11 @@
                         <div class="col-md-10">
                             <label class="form-label fw-semibold"
                                    data-bs-toggle="tooltip"
-                                   title="דגם המוצר שנמצא במערכת לפי הסדרה והמשפחה">
-                                מוצר שנמצא <i class="bi bi-info-circle help-hint-icon"></i>
+                                   title="תת-דגם שנמצא במערכת לפי הסדרה והדגם">
+                                תת-דגם שנמצא <i class="bi bi-info-circle help-hint-icon"></i>
                             </label>
                             <div class="product-info-display sb-product-display">
-                                <small>בחר סדרה ומשפחה לחיפוש מוצר...</small>
+                                <small>בחר סדרה ודגם לחיפוש תת-דגם...</small>
                             </div>
                             <div class="d-none">{{ group_form.product }}</div>
                         </div>

@@ -288,7 +288,7 @@ class OrderItemsGroup(models.Model):
         "catalog.ProductModel",
         on_delete=models.PROTECT,
         related_name="order_groups",
-        verbose_name="דגם מוצר",
+        verbose_name="תת-דגם",
     )
     series = models.ForeignKey(
         'catalog.Series', on_delete=models.SET_NULL, blank=True, null=True,

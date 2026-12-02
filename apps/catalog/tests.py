@@ -172,16 +172,19 @@ class SeriesSpecificFrameColorsTests(TestCase):
         )
         self.bom_monolith = BOM.objects.create(product=self.pm_monolith, frame=self.mat_mono_b)
 
-    def test_series_frame_colors_property(self):
+    def test_series_available_frames_property(self):
         # LINEA should return white, black, anodized
-        linea_colors = list(self.series_linea.frame_colors)
-        self.assertEqual(len(linea_colors), 3)
-        self.assertEqual(set(c.id for c in linea_colors), {1, 2, 3})
+        linea_frames = list(self.series_linea.available_frames)
+        self.assertEqual(len(linea_frames), 3)
+        self.assertEqual(
+            {frame.id for frame in linea_frames},
+            {self.mat_linea_w.id, self.mat_linea_b.id, self.mat_linea_a.id},
+        )
 
         # MONOLITH should return only black
-        mono_colors = list(self.series_monolith.frame_colors)
-        self.assertEqual(len(mono_colors), 1)
-        self.assertEqual(mono_colors[0].id, 2)
+        mono_frames = list(self.series_monolith.available_frames)
+        self.assertEqual(len(mono_frames), 1)
+        self.assertEqual(mono_frames[0].id, self.mat_mono_b.id)
 
     def test_frame_colors_api_returns_series_colors(self):
         # GET /catalog/api/frame-colors/?series=LINEA.id
