@@ -370,9 +370,11 @@ class DoorLabelGenerator:
         if raw_sides is None:
             raw_sides = getattr(spec, 'wood_edge_sides', 4) if getattr(spec, 'has_wood_edge', False) else 4
         edge_sides = int(raw_sides or 0)
+        has_wood_edge = bool(getattr(spec, 'has_wood_edge', False))
 
+        edge_adj_h = round(0.3 * max(0, 4 - edge_sides), 2) if has_wood_edge else 0.0
         deduct_w = round(edge_t_cm * 2.0, 2)
-        deduct_h = round(edge_t_cm * max(0, edge_sides - 2), 2)
+        deduct_h = round(edge_t_cm * max(0, edge_sides - 2) - edge_adj_h, 2)
 
         disp_w = round(float(leaf_w) - deduct_w, 2) if leaf_w is not None else None
         disp_w_bottom = round(float(leaf_w_bottom) - deduct_w, 2) if leaf_w_bottom is not None else None

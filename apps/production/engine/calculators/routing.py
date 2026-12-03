@@ -48,30 +48,47 @@ def calculate_routing(state: ItemRuntimeState, cache: OrderReferenceCache) -> No
     if needs_paint:
         add_station(cache.painting_station)
 
-    # 3. Проверка габаритных лимитов Essepigi (в см, с учётом трапеции)
+    # 3. Проверка габаритных лимитов Essepigi (в см, с учётом всех полотен и трапеции)
     if spec.panel_dimensions:
-        p0 = spec.panel_dimensions[0]
-        w_cm = max(float(p0.get('width') or 0), float(p0.get('width_bottom') or 0))
-        h_cm = float(p0.get('height') or 0)
+        panels_to_check = spec.panel_dimensions
     else:
-        w_cm = max(float(spec.width or 0), float(spec.width_bottom or 0))
-        h_cm = float(spec.height or 0)
+        panels_to_check = [{
+            'width': spec.width,
+            'width_bottom': spec.width_bottom,
+            'height': spec.height,
+        }]
 
-    fits_essepigi = (
-            not spec.is_double_door
-            and (limits.essepigi_min_w <= w_cm <= limits.essepigi_max_w)
-            and (limits.essepigi_min_h <= h_cm <= limits.essepigi_max_h)
+    fits_essepigi_dims = all(
+        (limits.essepigi_min_w <= max(float(p.get('width') or 0),
+                                      float(p.get('width_bottom') or 0)) <= limits.essepigi_max_w)
+        and (limits.essepigi_min_h <= float(p.get('height') or 0) <= limits.essepigi_max_h)
+        for p in panels_to_check
     )
-    forced_alt_global = bool(forced_station_ids)
+    forced_alt_finishing = bool(forced_station_ids)
 
     # 4. Итоговый список станций и целевых станков ЧПУ по типу наклейки (0, 1, 2)
     final_stations: List[ProductionStation] = []
     cnc_targets: Dict[int, str] = {}
+    roughing_indices = (
+        int(DoorLabel.LabelType.PRE_ROUGHING),
+        int(DoorLabel.LabelType.ROUGHING),
+    )
 
     for st in base_stations:
         effective_st = st
         if st.is_label:
-            needs_alt = (not fits_essepigi) or forced_alt_global or (st.id in forced_station_ids)
+            is_roughing_station = st.label_type_index in roughing_indices
+            if is_roughing_station:
+                # Для обгонок (0 и 1) единственная причина ухода на Accord — габариты
+                needs_alt = not fits_essepigi_dims
+            else:
+                needs_alt = (
+                        (not fits_essepigi_dims)
+                        or spec.is_double_door
+                        or forced_alt_finishing
+                        or (st.id in forced_station_ids)
+                )
+
             if needs_alt and st.alternative_station_id:
                 effective_st = st.alternative_station
 
@@ -81,17 +98,20 @@ def calculate_routing(state: ItemRuntimeState, cache: OrderReferenceCache) -> No
 
         final_stations.append(effective_st)
 
-    default_machine = (
+    roughing_default = (
         DoorLabel.TargetMachine.ESSEPIGI
-        if (fits_essepigi and not forced_alt_global)
+        if fits_essepigi_dims
         else DoorLabel.TargetMachine.ACCORD_STD
     )
-    for l_idx in (
-            DoorLabel.LabelType.PRE_ROUGHING,
-            DoorLabel.LabelType.ROUGHING,
-            DoorLabel.LabelType.FINISHING,
-    ):
-        cnc_targets.setdefault(int(l_idx), default_machine)
+    finishing_default = (
+        DoorLabel.TargetMachine.ESSEPIGI
+        if (fits_essepigi_dims and not spec.is_double_door and not forced_alt_finishing)
+        else DoorLabel.TargetMachine.ACCORD_STD
+    )
+
+    cnc_targets.setdefault(int(DoorLabel.LabelType.PRE_ROUGHING), roughing_default)
+    cnc_targets.setdefault(int(DoorLabel.LabelType.ROUGHING), roughing_default)
+    cnc_targets.setdefault(int(DoorLabel.LabelType.FINISHING), finishing_default)
 
     # 5. Флаг פרט מיוחד: переводит ТОЛЬКО наклейку 2 (FINISHING) в режим ACCORD_CUSTOM
     if spec.is_special_detail:

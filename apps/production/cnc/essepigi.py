@@ -100,9 +100,12 @@ class EssepigiDriver(BaseMachineDriver):
         if raw_sides is None:
             raw_sides = getattr(ctx.spec, 'wood_edge_sides', 4) if getattr(ctx.spec, 'has_wood_edge', False) else 4
         edge_sides = int(raw_sides or 0)
+        has_wood_edge = bool(getattr(ctx.spec, 'has_wood_edge', False))
 
+        edge_adj_h_mm = round(3.0 * max(0, 4 - edge_sides), 2) if has_wood_edge else 0.0
         edge_w_mm = round(edge_t_mm * 2.0, 2)
-        edge_h_mm = round(edge_t_mm * max(0, edge_sides - 2), 2)
+        edge_h_mm = round(edge_t_mm * max(0, edge_sides - 2) - edge_adj_h_mm, 2)
+
         rebate_h_mm = 10.0 if has_rebate else 0.0
         rebate_w_mm = 20.0 if has_rebate else 0.0
 
@@ -216,7 +219,7 @@ class EssepigiDriver(BaseMachineDriver):
             self._fill_machining_slots(fields, ctx, customizer_entries, family_code)
 
         return ",".join(fields)
-    
+
     @staticmethod
     def _collect_customizer_entries(ctx: MachineContext) -> list:
         """Собирает объекты CustomizerMacroFile для обязательных и групповых кастомизаторов."""

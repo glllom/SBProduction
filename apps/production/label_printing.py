@@ -17,8 +17,10 @@ from django.utils import timezone
 from apps.orders.models import Order, OrderItem, OrderItemsGroup
 from apps.production.models import DoorLabel
 
-ROUGHING_TYPES = (
+PRE_ROUGHING_TYPES = (
     int(DoorLabel.LabelType.PRE_ROUGHING),
+)
+ROUGHING_TYPES = (
     int(DoorLabel.LabelType.ROUGHING),
 )
 FINISHING_TYPES = (
@@ -56,6 +58,8 @@ def get_order_label_batch_stats(order: Order) -> Dict[str, Dict[str, int]]:
             continue
         key = str(batch_num)
         bucket = stats.setdefault(key, {
+            'p_total': 0,
+            'p_printed': 0,
             'r_total': 0,
             'r_printed': 0,
             'f_total': 0,
@@ -68,7 +72,11 @@ def get_order_label_batch_stats(order: Order) -> Dict[str, Dict[str, int]]:
         if is_printed:
             bucket['all_printed'] += 1
 
-        if label_type in ROUGHING_TYPES:
+        if label_type in PRE_ROUGHING_TYPES:
+            bucket['p_total'] += 1
+            if is_printed:
+                bucket['p_printed'] += 1
+        elif label_type in ROUGHING_TYPES:
             bucket['r_total'] += 1
             if is_printed:
                 bucket['r_printed'] += 1
@@ -115,7 +123,7 @@ def build_labels_csv_bytes(labels: Iterable[DoorLabel]) -> bytes:
     fields = list(DoorLabel._meta.concrete_fields)
     buf = io.StringIO()
     buf.write('\ufeff')  # UTF-8 BOM для корректного чтения иврита в BarTender 2016
-    writer = csv.writer(buf, lineterminator='\r\n')
+    writer = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator='\r\n')
     writer.writerow([f.column for f in fields])
 
     for lbl in labels:

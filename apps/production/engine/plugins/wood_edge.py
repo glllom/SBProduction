@@ -207,12 +207,11 @@ class WoodEdgePlugin(BaseCustomizerPlugin):
         adjusted_press = []
         for panel in spec.panel_dimensions:
             pw = max(float(panel.get('width') or 0), float(panel.get('width_bottom') or 0)) - (t_cm * 2)
-            ph = float(panel.get('height') or 0) - t_cm * ((1 if sides > 2 else 0) + (1 if sides > 3 else 0))
+            ph = float(panel.get('height') or 0) - t_cm * max(0, sides - 2) + 0.3 * max(0, 4 - sides)
             adjusted_press.append({
                 'width': round_press_dimension(pw, allowance),
                 'height': round_press_dimension(ph, allowance),
             })
-
         spec.press_dimensions = adjusted_press
 
     def on_bom(self, state, gc, cache) -> None:

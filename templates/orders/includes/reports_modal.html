@@ -59,6 +59,8 @@
                                                        data-r-printed="{{ b.label_stats.r_printed|default:0 }}"
                                                        data-f-total="{{ b.label_stats.f_total|default:0 }}"
                                                        data-f-printed="{{ b.label_stats.f_printed|default:0 }}"
+                                                       data-p-total="{{ b.label_stats.p_total|default:0 }}"
+                                                       data-p-printed="{{ b.label_stats.p_printed|default:0 }}"
                                                        checked>
                                             </td>
                                             <td class="fw-bold text-primary">אצווה {{ b.number }}</td>
@@ -188,14 +190,29 @@
                                             class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
                                             {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
                                             data-url="{% url 'production:order-labels-print' order.pk %}"
-                                            data-types="0,1"
+                                            data-types="0"
+                                            data-label-group="pre_roughing"
+                                            data-base-class="btn-outline-accent"
+                                            data-base-icon="bi-tag"
+                                            data-base-label="מדבקות 0 (טרום-הקצעה)">
+                                        <span class="text-truncate">
+                                            <i class="bi bi-tag me-1 js-lbl-icon"></i>
+                                            <span class="js-lbl-title">מדבקות 0 (טרום-הקצעה)</span>
+                                        </span>
+                                        <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
+                                            {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
+                                            data-url="{% url 'production:order-labels-print' order.pk %}"
+                                            data-types="1"
                                             data-label-group="roughing"
                                             data-base-class="btn-outline-accent"
                                             data-base-icon="bi-tag"
-                                            data-base-label="מדבקות 0 ו-1">
+                                            data-base-label="מדבקות 1 (הקצעה)">
                                         <span class="text-truncate">
                                             <i class="bi bi-tag me-1 js-lbl-icon"></i>
-                                            <span class="js-lbl-title">מדבקות 0 ו-1</span>
+                                            <span class="js-lbl-title">מדבקות 1 (הקצעה)</span>
                                         </span>
                                         <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
                                     </button>
