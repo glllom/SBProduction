@@ -1523,7 +1523,177 @@ $(document).ready(function () {
         });
     });
 
-    // --- Модалка печати отчётов и выбора партий (#reportsModal) ---
+    // --- Модалка печати отчётов, выбора партий и печати наклеек (#reportsModal) ---
+    function formatMiniPill(prefix, printed, total) {
+        if (!total) return '';
+        let cls = 'bg-light text-muted border';
+        let icon = '';
+        if (printed >= total) {
+            cls = 'bg-success-subtle text-success border border-success-subtle';
+            icon = ' ✓';
+        } else if (printed > 0) {
+            cls = 'bg-warning-subtle text-dark border border-warning-subtle';
+        }
+        return '<span class="badge ' + cls + ' fw-normal me-1" style="font-size: 0.7rem;">' +
+            prefix + ': ' + printed + '/' + total + icon + '</span>';
+    }
+
+    function renderBatchRowsLabelBadges() {
+        $('#reportsModal .batch-row').each(function () {
+            const $row = $(this);
+            const $cb = $row.find('.batch-checkbox');
+            const rTotal = parseInt($cb.attr('data-r-total') || '0', 10);
+            const rPrinted = parseInt($cb.attr('data-r-printed') || '0', 10);
+            const fTotal = parseInt($cb.attr('data-f-total') || '0', 10);
+            const fPrinted = parseInt($cb.attr('data-f-printed') || '0', 10);
+
+            const $cell = $row.find('.js-batch-labels-status');
+            if (rTotal === 0 && fTotal === 0) {
+                $cell.html('<span class="text-muted small">—</span>');
+                return;
+            }
+            $cell.html(
+                formatMiniPill('0/1', rPrinted, rTotal) +
+                formatMiniPill('2', fPrinted, fTotal)
+            );
+        });
+    }
+
+    function applyBatchStatsToDom(batchStats) {
+        if (!batchStats || typeof batchStats !== 'object') return;
+        $('#reportsModal .batch-checkbox').each(function () {
+            const $cb = $(this);
+            const bKey = String($cb.val());
+            const st = batchStats[bKey] || {r_total: 0, r_printed: 0, f_total: 0, f_printed: 0};
+            $cb.attr('data-r-total', st.r_total || 0);
+            $cb.attr('data-r-printed', st.r_printed || 0);
+            $cb.attr('data-f-total', st.f_total || 0);
+            $cb.attr('data-f-printed', st.f_printed || 0);
+        });
+        renderBatchRowsLabelBadges();
+        updateLabelButtonsState();
+    }
+
+    function getCheckedBatchesLabelTotals() {
+        const totals = {
+            all: {total: 0, printed: 0},
+            roughing: {total: 0, printed: 0},
+            finishing: {total: 0, printed: 0}
+        };
+        $('#reportsModal .batch-checkbox:checked').each(function () {
+            const $cb = $(this);
+            const rt = parseInt($cb.attr('data-r-total') || '0', 10);
+            const rp = parseInt($cb.attr('data-r-printed') || '0', 10);
+            const ft = parseInt($cb.attr('data-f-total') || '0', 10);
+            const fp = parseInt($cb.attr('data-f-printed') || '0', 10);
+
+            totals.roughing.total += rt;
+            totals.roughing.printed += rp;
+            totals.finishing.total += ft;
+            totals.finishing.printed += fp;
+            totals.all.total += (rt + ft);
+            totals.all.printed += (rp + fp);
+        });
+        return totals;
+    }
+
+    function updateLabelButtonsState() {
+        const checkedCount = $('#reportsModal .batch-checkbox:checked').length;
+        const totals = getCheckedBatchesLabelTotals();
+
+        $('#reportsModal .btn-print-labels-action').each(function () {
+            const $btn = $(this);
+            if ($btn.data('printing')) return;
+
+            const groupKey = $btn.data('label-group') || 'all';
+            const st = totals[groupKey] || {total: 0, printed: 0};
+            const baseClass = $btn.data('base-class') || 'btn-outline-accent';
+            const baseIcon = $btn.data('base-icon') || 'bi-tag';
+            const isPhaseLocked = $btn.hasClass('js-phase-locked');
+
+            const $icon = $btn.find('.js-lbl-icon');
+            const $badge = $btn.find('.js-lbl-badge');
+
+            $btn.removeClass('btn-accent btn-outline-accent btn-warning btn-secondary text-dark opacity-75');
+            $badge.removeClass('bg-light bg-secondary-subtle bg-dark bg-white text-dark text-secondary text-white');
+
+            if (isPhaseLocked) {
+                $btn.addClass(baseClass).prop('disabled', true);
+                $badge.addClass('bg-secondary-subtle text-secondary').text(st.printed + '/' + st.total);
+                return;
+            }
+
+            if (checkedCount === 0 || st.total === 0) {
+                $btn.addClass('btn-secondary opacity-75').prop('disabled', true);
+                $icon.attr('class', 'bi ' + baseIcon + ' me-1 js-lbl-icon');
+                $badge.addClass('bg-light text-secondary').text(st.total === 0 ? 'אין' : '0/0');
+                $btn.data('print-state', 'empty');
+                return;
+            }
+
+            $btn.prop('disabled', false);
+            $btn.data('total-count', st.total);
+            $btn.data('printed-count', st.printed);
+
+            if (st.printed >= st.total) {
+                // Всё напечатано -> серая кнопка с галочкой
+                $btn.addClass('btn-secondary opacity-75');
+                $icon.attr('class', 'bi bi-check-circle-fill me-1 js-lbl-icon');
+                $badge.addClass('bg-light text-dark').text('✓ ' + st.printed + '/' + st.total);
+                $btn.data('print-state', 'done');
+                $btn.attr('title', 'כל המדבקות כבר הודפסו — לחץ להדפסה חוזרת');
+            } else if (st.printed > 0) {
+                // Частично напечатано -> янтарная/жёлтая кнопка
+                $btn.addClass('btn-warning text-dark');
+                $icon.attr('class', 'bi bi-exclamation-circle-fill me-1 js-lbl-icon');
+                $badge.addClass('bg-dark text-white').text('חלקי ' + st.printed + '/' + st.total);
+                $btn.data('print-state', 'partial');
+                $btn.attr('title', 'חלק מהמדבקות כבר הודפסו — לחץ לבחירת השלמה או הדפסה מחדש');
+            } else {
+                // Не печаталось -> яркая активная кнопка
+                $btn.addClass(baseClass);
+                $icon.attr('class', 'bi ' + baseIcon + ' me-1 js-lbl-icon');
+                $badge.addClass(baseClass === 'btn-accent' ? 'bg-light text-dark' : 'bg-secondary-subtle text-secondary')
+                    .text('0/' + st.total);
+                $btn.data('print-state', 'pending');
+                $btn.removeAttr('title');
+            }
+        });
+    }
+
+    function showLabelsFeedback(type, message) {
+        const $box = $('#labelsPrintFeedback');
+        const icon = type === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
+        const alertClass = type === 'success' ? 'alert-success' : 'alert-danger';
+        $box.removeClass('d-none').html(
+            '<div class="alert ' + alertClass + ' alert-dismissible fade show py-2 px-3 mb-0 small d-flex align-items-center" role="alert">' +
+            '<i class="bi ' + icon + ' me-2 fs-6"></i>' +
+            '<div class="flex-grow-1">' + message + '</div>' +
+            '<button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>' +
+            '</div>'
+        );
+    }
+
+    function refreshLabelBatchStats() {
+        const statusUrl = $('#reportsModal').attr('data-labels-status-url');
+        if (!statusUrl) return;
+        fetch(statusUrl, {
+            method: 'GET',
+            headers: {'X-Requested-With': 'XMLHttpRequest'}
+        })
+            .then(function (r) {
+                return r.ok ? r.json() : null;
+            })
+            .then(function (data) {
+                if (data && data.status === 'ok' && data.batch_stats) {
+                    applyBatchStatsToDom(data.batch_stats);
+                }
+            })
+            .catch(function (err) {
+                console.warn('Could not refresh label batch stats:', err);
+            });
+    }
+
     function syncBatchesSelectionState() {
         const $allCheckboxes = $('#reportsModal .batch-checkbox');
         const checkedCount = $allCheckboxes.filter(':checked').length;
@@ -1544,13 +1714,16 @@ $(document).ready(function () {
             $(this).closest('tr').toggleClass('table-active', this.checked);
         });
 
-        // Разблокируем только активные по текущей фазе кнопки (не трогаем заблокированные классом .disabled)
         $('#reportsModal .btn-generate-action:not(.disabled)').prop('disabled', checkedCount === 0);
+        updateLabelButtonsState();
     }
 
     $('#reportsModal').on('show.bs.modal', function () {
+        $('#labelsPrintFeedback').addClass('d-none').empty();
         $('#reportsModal .batch-checkbox').prop('checked', true);
+        renderBatchRowsLabelBadges();
         syncBatchesSelectionState();
+        refreshLabelBatchStats();
     });
 
     $(document).on('change', '#selectAllBatches', function () {
@@ -1602,6 +1775,134 @@ $(document).ready(function () {
         }
     });
 
+    // --- Выполнение печати наклеек через BarTender API ---
+    let pendingPartialPrintCtx = null;
+
+    function executeLabelsPrint($btn, selectedBatches, types, onlyUnprinted) {
+        const url = $btn.data('url');
+        const $allLabelBtns = $('#reportsModal .btn-print-labels-action');
+        const originalHtml = $btn.html();
+
+        $btn.data('printing', true);
+        $allLabelBtns.prop('disabled', true);
+        $btn.html('<span><span class="spinner-border spinner-border-sm me-1"></span>מדפיס...</span>');
+        $('#labelsPrintFeedback').addClass('d-none').empty();
+
+        fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken,
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({
+                batches: selectedBatches,
+                types: types,
+                only_unprinted: Boolean(onlyUnprinted)
+            })
+        })
+            .then(function (r) {
+                return r.json().then(function (data) {
+                    return {ok: r.ok, data: data};
+                });
+            })
+            .then(function (res) {
+                $btn.data('printing', false).html(originalHtml);
+                if (res.data && res.data.batch_stats) {
+                    applyBatchStatsToDom(res.data.batch_stats);
+                } else {
+                    updateLabelButtonsState();
+                }
+
+                if (res.ok && res.data.status === 'ok') {
+                    const msg = res.data.message || 'המדבקות נשלחו להדפסה בהצלחה.';
+                    showLabelsFeedback('success', msg);
+                    showSuccessNotification(msg);
+                } else {
+                    showLabelsFeedback('error', (res.data && res.data.message) || 'שגיאה בשליחת המדבקות להדפסה.');
+                }
+            })
+            .catch(function (err) {
+                console.error('Error printing labels:', err);
+                $btn.data('printing', false).html(originalHtml);
+                updateLabelButtonsState();
+                showLabelsFeedback('error', 'שגיאת תקשורת עם השרת בעת שליחה להדפסה.');
+            });
+    }
+
+    $(document).on('click', '.btn-print-labels-action', function (e) {
+        e.preventDefault();
+        const $btn = $(this);
+        if ($btn.prop('disabled')) return;
+
+        const selectedBatches = [];
+        $('#reportsModal .batch-checkbox:checked').each(function () {
+            selectedBatches.push($(this).val());
+        });
+        if (selectedBatches.length === 0) {
+            window.sbAlert('נא לבחור לפחות אצווה אחת להדפסה.', 'בחירת אצוות', 'warning');
+            return;
+        }
+
+        const types = String($btn.data('types') || '');
+        const state = $btn.data('print-state');
+        const total = parseInt($btn.data('total-count') || '0', 10);
+        const printed = parseInt($btn.data('printed-count') || '0', 10);
+        const missing = Math.max(0, total - printed);
+
+        if (state === 'done') {
+            window.sbConfirm({
+                title: 'הדפסה חוזרת של מדבקות',
+                message: 'כל המדבקות בבחירה זו (' + total + ') כבר הודפסו בעבר. האם להדפיס אותן מחדש?',
+                variant: 'warning',
+                okText: 'הדפס מחדש',
+                cancelText: 'ביטול'
+            }).then(function (confirmed) {
+                if (confirmed) {
+                    executeLabelsPrint($btn, selectedBatches, types, false);
+                }
+            });
+            return;
+        }
+
+        if (state === 'partial' && missing > 0) {
+            pendingPartialPrintCtx = {$btn: $btn, batches: selectedBatches, types: types};
+            $('#labelPartialPrintText').html(
+                'מתוך <strong>' + total + '</strong> מדבקות בבחירה, <strong>' + printed +
+                '</strong> כבר הודפסו ו-<strong>' + missing + '</strong> טרם הודפסו.<br>כיצד תרצה להמשיך?'
+            );
+            $('#btnPrintMissingOnlyText').text('הדפס רק ' + missing + ' חסרות');
+            $('#btnPrintReprintAllText').text('הדפס מחדש הכל (' + total + ')');
+
+            const partialModalEl = document.getElementById('labelPartialPrintModal');
+            bootstrap.Modal.getOrCreateInstance(partialModalEl).show();
+            setTimeout(function () {
+                $('.modal-backdrop').last().css('z-index', 1060);
+            }, 50);
+            return;
+        }
+
+        executeLabelsPrint($btn, selectedBatches, types, false);
+    });
+
+    $('#btnPrintMissingOnly').on('click', function () {
+        const ctx = pendingPartialPrintCtx;
+        pendingPartialPrintCtx = null;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('labelPartialPrintModal')).hide();
+        if (ctx) {
+            executeLabelsPrint(ctx.$btn, ctx.batches, ctx.types, true);
+        }
+    });
+
+    $('#btnPrintReprintAll').on('click', function () {
+        const ctx = pendingPartialPrintCtx;
+        pendingPartialPrintCtx = null;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('labelPartialPrintModal')).hide();
+        if (ctx) {
+            executeLabelsPrint(ctx.$btn, ctx.batches, ctx.types, false);
+        }
+    });
+    
     // --- Комментарии к отчётам станций (#stationNoteModal поверх #reportsModal) ---
     let activeStationNoteBtn = null;
 
