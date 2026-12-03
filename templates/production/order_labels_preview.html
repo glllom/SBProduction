@@ -46,11 +46,28 @@
                 <span class="fw-bold">טבלת DoorLabel — הזמנה {{ order.order_number }}</span>
                 <span class="badge text-bg-secondary">{{ rows|length }} מדבקות</span>
             </div>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <div class="form-check form-switch m-0 small">
                     <input class="form-check-input" type="checkbox" id="toggle-qr-split" checked>
                     <label class="form-check-label" for="toggle-qr-split">פיצול פרמטרים ב-QR לפי שורות</label>
                 </div>
+                <a href="?download_csv=1"
+                   class="btn btn-sm btn-outline-primary"
+                   title="הורדת קובץ CSV במבנה המדויק שנשלח ל-BarTender">
+                    <i class="bi bi-filetype-csv me-1"></i>הורד CSV ל-BarTender
+                </a>
+                {% if is_admin and rows %}
+                    <button type="button"
+                            class="btn btn-sm btn-outline-success js-admin-bulk"
+                            data-action="mark_all_printed">
+                        <i class="bi bi-check2-all me-1"></i>סמן הכל כהודפס
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger js-admin-bulk"
+                            data-action="reset_all">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>אפס הכל (0)
+                    </button>
+                {% endif %}
                 <a href="{% url 'order-detail' order.pk %}"
                    class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-arrow-right me-1"></i>חזרה להזמנה
@@ -73,7 +90,7 @@
                         </thead>
                         <tbody>
                             {% for row in rows %}
-                                <tr>
+                                <tr data-label-id="{{ row.id }}">
                                     <td class="text-muted">{{ forloop.counter }}</td>
                                     {% for cell in row.cells %}
                                         {% if cell.is_qr %}
@@ -89,6 +106,22 @@
                                                     {% endif %}
                                                 </div>
                                             </td>
+                                        {% elif cell.is_print_count and is_admin %}
+                                            <td class="text-nowrap">
+                                                <div class="d-inline-flex align-items-center gap-1">
+                                                    <span class="badge {% if row.print_count > 0 %}text-bg-success{% else %}text-bg-light border text-muted{% endif %} js-pc-badge">
+                                                        {{ row.print_count }}
+                                                    </span>
+                                                    <button type="button"
+                                                            class="btn btn-xs btn-outline-secondary py-0 px-1 js-pc-toggle"
+                                                            data-current="{{ row.print_count }}"
+                                                            title="{% if row.print_count > 0 %}אפס ל-0{% else %}סמן כהודפס (1){% endif %}">
+                                                        <i class="bi {% if row.print_count > 0 %}bi-arrow-counterclockwise{% else %}bi-check2{% endif %}"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        {% elif cell.is_last_printed %}
+                                            <td class="text-nowrap js-last-printed-cell">{{ cell.value|default:"—" }}</td>
                                         {% else %}
                                             <td class="text-nowrap">{{ cell.value|default:"—" }}</td>
                                         {% endif %}
@@ -103,6 +136,7 @@
     </div>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            const csrfToken = '{{ csrf_token }}';
             const toggle = document.getElementById('toggle-qr-split');
             const qrBoxes = document.querySelectorAll('.lbl-qr-box');
 
@@ -110,12 +144,7 @@
                 const split = toggle && toggle.checked;
                 qrBoxes.forEach((box) => {
                     const raw = box.dataset.rawQr || '';
-                    if (!split) {
-                        box.textContent = raw;
-                        return;
-                    }
-                    // Разбиваем по ';' или '|' для наглядного чтения параметров
-                    box.textContent = raw.replace(/([;|])/g, '$1\n');
+                    box.textContent = split ? raw.replace(/([;|])/g, '$1\n') : raw;
                 });
             }
 
@@ -135,6 +164,74 @@
                             btn.innerHTML = '<i class="bi bi-clipboard"></i>';
                         }, 1200);
                     } catch {
+                    }
+                });
+            });
+
+            // Режим бога: переключение print_count по одной строке
+            document.querySelectorAll('.js-pc-toggle').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const tr = btn.closest('tr');
+                    const labelId = tr.dataset.labelId;
+                    const curr = parseInt(btn.dataset.current || '0', 10);
+                    const nextVal = curr > 0 ? 0 : 1;
+
+                    btn.disabled = true;
+                    try {
+                        const res = await fetch(window.location.pathname, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': csrfToken
+                            },
+                            body: JSON.stringify({
+                                action: 'set_count',
+                                label_id: labelId,
+                                print_count: nextVal
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.status === 'ok') {
+                            const pc = data.print_count;
+                            btn.dataset.current = String(pc);
+                            const badge = tr.querySelector('.js-pc-badge');
+                            badge.textContent = String(pc);
+                            badge.className = 'badge js-pc-badge ' + (pc > 0 ? 'text-bg-success' : 'text-bg-light border text-muted');
+                            btn.innerHTML = '<i class="bi ' + (pc > 0 ? 'bi-arrow-counterclockwise' : 'bi-check2') + '"></i>';
+                            btn.title = pc > 0 ? 'אפס ל-0' : 'סמן כהודפס (1)';
+                            const lpCell = tr.querySelector('.js-last-printed-cell');
+                            if (lpCell) lpCell.textContent = data.last_printed_at || '—';
+                        } else {
+                            alert(data.message || 'Error');
+                        }
+                    } finally {
+                        btn.disabled = false;
+                    }
+                });
+            });
+
+            // Режим бога: массовые операции по всему заказу
+            document.querySelectorAll('.js-admin-bulk').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const action = btn.dataset.action;
+                    const confirmText = action === 'reset_all'
+                        ? 'לאפס את מונה ההדפסות של כל המדבקות בהזמנה ל-0?'
+                        : 'לסמן את כל המדבקות בהזמנה כהודפסו?';
+                    if (!confirm(confirmText)) return;
+
+                    btn.disabled = true;
+                    try {
+                        const res = await fetch(window.location.pathname, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': csrfToken
+                            },
+                            body: JSON.stringify({action: action})
+                        });
+                        if (res.ok) window.location.reload();
+                    } finally {
+                        btn.disabled = false;
                     }
                 });
             });

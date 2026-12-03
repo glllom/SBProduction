@@ -256,14 +256,24 @@ class OrderDetailView(LoginRequiredMixin, DetailView):
                     'models': [],
                 }
 
+        from apps.production.label_printing import get_order_label_batch_stats
+
+        label_stats_by_batch = get_order_label_batch_stats(order)
+        empty_stats = {
+            'r_total': 0, 'r_printed': 0,
+            'f_total': 0, 'f_printed': 0,
+            'all_total': 0, 'all_printed': 0,
+        }
+
         order_batches = []
         for b_num in sorted(batches_map.keys()):
             entry = batches_map[b_num]
             entry['models_summary'] = ', '.join(entry['models'])
+            entry['label_stats'] = label_stats_by_batch.get(str(b_num), empty_stats)
             order_batches.append(entry)
 
         context['order_batches'] = order_batches
-
+        
         context['saved_specifications'] = GroupSpecification.objects.all().select_related(
             'product', 'product__product_family__product_type', 'product__product_family',
             'series', 'front', 'basic_color_frames', 'created_by'

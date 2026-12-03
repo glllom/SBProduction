@@ -22,6 +22,12 @@ load_dotenv(BASE_DIR / '.env')
 # Quick-start development settings - unsuitable for production_old
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
+BARTENDER_INTEGRATION_URL = os.getenv(
+    'BARTENDER_INTEGRATION_URL',
+    'http://192.168.1.50:8085/Integration/PrintDoorLabels/Execute',  # URL для интеграции с Bartender
+)
+BARTENDER_INTEGRATION_TIMEOUT = int(os.getenv('BARTENDER_INTEGRATION_TIMEOUT', '45'))
+
 DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').lower()
 
 # SECURITY WARNING: keep the secret key used in production_old secret!

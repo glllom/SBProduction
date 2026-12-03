@@ -173,8 +173,15 @@ class DoorLabelGenerator:
 
         # 2. Геометрия полотен (напрямую из spec, без вычислений)
         panels = spec.panel_dimensions or []
+        finish_type = str(
+            getattr(front, 'finish_type', '')
+            or getattr(spec, 'finish_type', '')
+            or ''
+        ).strip().upper()
         is_paint = bool(
-            group and group.panel_paint_option != OrderItemsGroup.PaintOption.NO_PAINT
+            group
+            and group.panel_paint_option != OrderItemsGroup.PaintOption.NO_PAINT
+            and finish_type not in ('FORMICA', 'NO_PAINT')
         )
 
         # 3. Валидация макросов и подписи замка/петель с учётом MachiningFeature

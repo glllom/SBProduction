@@ -854,35 +854,48 @@ def order_sketches_report(request, pk):
 @require_POST
 def bartender_confirm_print(request):
     """
-    Write-back endpoint for BarTender:
-    Accepts label_id or (order_number + item_mark + label_type)
-    Increments print_count and updates last_printed_at.
+    Write-back endpoint для ручной печати из BarTender:
+    Принимает:
+      - label_ids: [101, 102] или "101,102" (пакетно из OnPrintEnd)
+      - label_id / id: 101 (одиночно)
+      - либо (order_number + item_mark + label_type [+ опционально leaf_role])
     """
+    from django.db.models import F
+
     try:
         data = json.loads(request.body.decode('utf-8'))
     except Exception:
         data = request.POST
 
-    label_id = data.get('label_id')
-    if label_id:
-        labels = DoorLabel.objects.filter(pk=label_id)
+    raw_ids = data.get('label_ids')
+    id_list = []
+    if isinstance(raw_ids, list):
+        id_list = [int(x) for x in raw_ids if str(x).strip().isdigit()]
+    elif isinstance(raw_ids, str) and raw_ids.strip():
+        id_list = [int(x.strip()) for x in raw_ids.split(',') if x.strip().isdigit()]
+
+    single_id = data.get('label_id') or data.get('id')
+    if single_id and str(single_id).strip().isdigit():
+        id_list.append(int(str(single_id).strip()))
+
+    if id_list:
+        qs = DoorLabel.objects.filter(pk__in=set(id_list))
     else:
-        labels = DoorLabel.objects.filter(
-            order_number=data.get('order_number'),
-            item_mark=data.get('item_mark'),
-            label_type=data.get('label_type'),
-        )
+        filters = {
+            'order_number': data.get('order_number'),
+            'item_mark': data.get('item_mark'),
+            'label_type': data.get('label_type'),
+        }
+        if data.get('leaf_role') not in (None, ''):
+            filters['leaf_role'] = data.get('leaf_role')
+        qs = DoorLabel.objects.filter(**filters)
 
-    if not labels.exists():
+    updated_count = qs.update(
+        print_count=F('print_count') + 1,
+        last_printed_at=timezone.now(),
+    )
+    if not updated_count:
         return JsonResponse({'status': 'error', 'message': 'Label not found'}, status=404)
-
-    updated_count = 0
-    now = timezone.now()
-    for lbl in labels:
-        lbl.print_count += 1
-        lbl.last_printed_at = now
-        lbl.save(update_fields=['print_count', 'last_printed_at'])
-        updated_count += 1
 
     return JsonResponse({'status': 'ok', 'updated': updated_count})
 
@@ -1991,15 +2004,74 @@ from apps.production.models import DoorLabel
 
 @login_required
 def order_labels_preview(request, order_id):
+    from apps.production.label_printing import build_labels_csv_bytes, sort_labels_for_print
+
     order = get_object_or_404(Order, pk=order_id)
-    labels = list(DoorLabel.objects.filter(order=order).order_by('id'))
+    is_admin = bool(
+        request.user.is_superuser
+        or getattr(request.user, 'is_admin_user', False)
+        or getattr(request.user, 'role', None) == 'ADMIN'
+    )
+
+    # Выгрузка эталонного CSV для создания/проверки шаблона door_label_api.btw в BarTender
+    if request.GET.get('download_csv') == '1':
+        labels_qs = DoorLabel.objects.filter(order=order).select_related('order_item__group')
+        csv_bytes = build_labels_csv_bytes(sort_labels_for_print(labels_qs))
+        resp = HttpResponse(csv_bytes, content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="door_labels_{order.order_number}.csv"'
+        return resp
+
+    # Режим бога (Admin): ручная коррекция print_count при форс-мажоре
+    if request.method == 'POST':
+        if not is_admin:
+            return JsonResponse({'status': 'error', 'message': 'פעולה זו מותרת למנהל מערכת בלבד.'}, status=403)
+
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            payload = request.POST
+
+        action = (payload.get('action') or '').strip()
+        now = timezone.now()
+
+        if action == 'set_count':
+            lbl = get_object_or_404(DoorLabel, pk=payload.get('label_id'), order=order)
+            try:
+                new_count = max(0, int(payload.get('print_count', 0)))
+            except (ValueError, TypeError):
+                return JsonResponse({'status': 'error', 'message': 'ערך לא תקין'}, status=400)
+
+            lbl.print_count = new_count
+            lbl.last_printed_at = now if new_count > 0 else None
+            lbl.save(update_fields=['print_count', 'last_printed_at'])
+            return JsonResponse({
+                'status': 'ok',
+                'label_id': lbl.id,
+                'print_count': lbl.print_count,
+                'last_printed_at': timezone.localtime(lbl.last_printed_at).strftime('%d/%m/%Y %H:%M')
+                if lbl.last_printed_at else '—',
+            })
+
+        if action == 'mark_all_printed':
+            DoorLabel.objects.filter(order=order, print_count=0).update(print_count=1, last_printed_at=now)
+            return JsonResponse({'status': 'ok'})
+
+        if action == 'reset_all':
+            DoorLabel.objects.filter(order=order).update(print_count=0, last_printed_at=None)
+            return JsonResponse({'status': 'ok'})
+
+        return JsonResponse({'status': 'error', 'message': 'Unknown action'}, status=400)
+
+    labels = sort_labels_for_print(
+        DoorLabel.objects.filter(order=order).select_related('order_item__group')
+    )
 
     fields = [f for f in DoorLabel._meta.concrete_fields if f.name != 'order']
     field_names = [f.name for f in fields]
 
     rows = []
     for lbl in labels:
-        item = getattr(lbl, 'order_item', None) or getattr(lbl, 'item', None)
+        item = getattr(lbl, 'order_item', None)
         mark = getattr(item, 'mark', '') if item else ''
 
         cells = []
@@ -2019,19 +2091,141 @@ def order_labels_preview(request, order_id):
                 'name': f.name,
                 'value': text,
                 'is_qr': f.name == 'qr_payload',
+                'is_print_count': f.name == 'print_count',
+                'is_last_printed': f.name == 'last_printed_at',
             })
 
         rows.append({
+            'id': lbl.id,
             'mark': mark,
-            'label_type': getattr(lbl, 'label_type', 0),
-            'leaf_role': getattr(lbl, 'leaf_role', 0),
+            'print_count': lbl.print_count,
+            'label_type': lbl.label_type,
+            'leaf_role': lbl.leaf_role,
             'cells': cells,
         })
-
-    rows.sort(key=lambda r: (str(r['mark']).zfill(4), r['leaf_role'], r['label_type']))
 
     return render(request, 'production/order_labels_preview.html', {
         'order': order,
         'field_names': field_names,
         'rows': rows,
+        'is_admin': is_admin,
+    })
+
+
+@login_required
+def order_labels_print(request, pk):
+    """
+    Выборка наклеек DoorLabel для печати с учётом выбранных батчей (?batch=1&batch=2)
+    и типов наклеек (?types=0,1 или ?types=2; если не передано — все типы).
+    """
+    order = get_object_or_404(Order, pk=pk)
+    qs = DoorLabel.objects.filter(order=order).select_related('order_item__group')
+
+    batch_params = request.GET.getlist('batch')
+    batch_ints = [int(b) for b in batch_params if str(b).isdigit()]
+    if batch_ints:
+        qs = qs.filter(order_item__group__batch_number__in=batch_ints)
+
+    types_raw = (request.GET.get('types') or '').strip()
+    if types_raw:
+        type_ints = [int(t) for t in types_raw.split(',') if t.strip().isdigit()]
+        if type_ints:
+            qs = qs.filter(label_type__in=type_ints)
+
+    labels = sorted(
+        qs,
+        key=lambda lbl: (str(lbl.item_mark or '').zfill(4), lbl.leaf_role, lbl.label_type),
+    )
+
+    if not labels:
+        messages.warning(request, 'לא נמצאו מדבקות להדפסה עבור הבחירה הנוכחית.')
+        return redirect('order-detail', pk=pk)
+
+    # TODO: отправка `labels` в BarTender / печатный поток
+    return JsonResponse({
+        'status': 'ok',
+        'order_number': order.order_number,
+        'count': len(labels),
+        'label_ids': [lbl.id for lbl in labels],
+    })
+
+
+@login_required
+def order_labels_print(request, pk):
+    """
+    GET: возвращает актуальную статистику печати по батчам заказа (для синхронизации UI).
+    POST: формирует CSV по выбранным батчам/типам и отправляет на печать в BarTender 2016.
+    """
+    from apps.production.label_printing import (
+        build_labels_csv_bytes,
+        get_order_active_labels_qs,
+        get_order_label_batch_stats,
+        mark_labels_printed,
+        send_csv_to_bartender,
+        sort_labels_for_print,
+    )
+
+    order = get_object_or_404(Order, pk=pk)
+
+    if request.method == 'GET':
+        return JsonResponse({
+            'status': 'ok',
+            'batch_stats': get_order_label_batch_stats(order),
+        })
+
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'Method not allowed'}, status=405)
+
+    try:
+        payload = json.loads(request.body.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+
+    raw_batches = payload.get('batches') or []
+    batch_ints = [int(b) for b in raw_batches if str(b).isdigit()]
+
+    types_raw = str(payload.get('types') or '').strip()
+    type_ints = [int(t) for t in types_raw.split(',') if t.strip().isdigit()] if types_raw else []
+    only_unprinted = bool(payload.get('only_unprinted', False))
+
+    qs = get_order_active_labels_qs(order)
+    if batch_ints:
+        qs = qs.filter(order_item__group__batch_number__in=batch_ints)
+    if type_ints:
+        qs = qs.filter(label_type__in=type_ints)
+    if only_unprinted:
+        qs = qs.filter(print_count=0)
+
+    labels = sort_labels_for_print(qs)
+
+    if not labels:
+        msg = (
+            'כל המדבקות בבחירה הנוכחית כבר הודפסו.'
+            if only_unprinted
+            else 'לא נמצאו מדבקות להדפסה עבור הבחירה הנוכחית.'
+        )
+        return JsonResponse({
+            'status': 'error',
+            'message': msg,
+            'batch_stats': get_order_label_batch_stats(order),
+        }, status=404)
+
+    csv_bytes = build_labels_csv_bytes(labels)
+    ok, err_msg = send_csv_to_bartender(csv_bytes)
+
+    if not ok:
+        return JsonResponse({
+            'status': 'error',
+            'message': err_msg,
+            'batch_stats': get_order_label_batch_stats(order),
+        }, status=502)
+
+    printed_ids = [lbl.id for lbl in labels]
+    mark_labels_printed(printed_ids)
+
+    return JsonResponse({
+        'status': 'ok',
+        'printed': len(printed_ids),
+        'message': f'נשלחו והודפסו {len(printed_ids)} מדבקות בהצלחה.',
+        'batch_stats': get_order_label_batch_stats(order),
     })

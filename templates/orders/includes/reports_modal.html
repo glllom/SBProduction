@@ -1,10 +1,14 @@
 {% load static %}<!-- Reports & Production Modal -->
-<div class="modal fade" id="reportsModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade"
+     id="reportsModal"
+     tabindex="-1"
+     aria-hidden="true"
+     data-labels-status-url="{% url 'production:order-labels-print' order.pk %}">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">
-                    <i class="bi bi-printer me-2 text-primary"></i>הדפסת דוחות וייצור קבצים
+                    <i class="bi bi-printer me-2 text-primary"></i>הדפסת דוחות ומדבקות
                 </h5>
                 <button type="button"
                         class="btn-close"
@@ -13,7 +17,7 @@
             </div>
             <div class="modal-body">
                 <!-- Шаг 1: Выбор партий (Batches) -->
-                <div class="mb-4 p-3 rounded-3 border"
+                <div class="mb-3 p-3 rounded-3 border"
                      style="background-color: var(--sb-bg)">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h6 class="fw-bold text-muted mb-0">1. בחירת אצוות לביצוע</h6>
@@ -35,31 +39,37 @@
                                                    checked
                                                    title="בחר הכל / בטל בחירה">
                                         </th>
-                                        <th style="width: 110px;">אצווה</th>
-                                        <th style="width: 115px;">תאריך שחרור</th>
+                                        <th style="width: 95px;">אצווה</th>
+                                        <th style="width: 105px;">תאריך שחרור</th>
                                         <th>דגמים / קבוצות</th>
-                                        <th style="width: 85px;" class="text-center">כמות</th>
+                                        <th style="width: 75px;" class="text-center">כמות</th>
+                                        <th style="width: 155px;" class="text-center">מדבקות</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {% for b in order_batches %}
-                                        <tr class="batch-row cursor-pointer">
+                                        <tr class="batch-row cursor-pointer" data-batch-num="{{ b.number }}">
                                             <td class="text-center">
                                                 <input class="form-check-input batch-checkbox"
                                                        type="checkbox"
                                                        name="selected_batches"
                                                        id="batch_{{ b.number }}"
                                                        value="{{ b.number }}"
+                                                       data-r-total="{{ b.label_stats.r_total|default:0 }}"
+                                                       data-r-printed="{{ b.label_stats.r_printed|default:0 }}"
+                                                       data-f-total="{{ b.label_stats.f_total|default:0 }}"
+                                                       data-f-printed="{{ b.label_stats.f_printed|default:0 }}"
                                                        checked>
                                             </td>
                                             <td class="fw-bold text-primary">אצווה {{ b.number }}</td>
                                             <td class="text-muted small">{{ b.date|date:"d/m/Y"|default:"-" }}</td>
                                             <td class="small text-truncate"
-                                                style="max-width: 280px"
+                                                style="max-width: 220px"
                                                 title="{{ b.models_summary }}">{{ b.models_summary|default:"-" }}</td>
                                             <td class="text-center">
                                                 <span class="sb-badge-soft sb-neutral">{{ b.items_count }} יח'</span>
                                             </td>
+                                            <td class="text-center js-batch-labels-status"></td>
                                         </tr>
                                     {% endfor %}
                                 </tbody>
@@ -69,10 +79,12 @@
                         <div class="text-muted small py-2">אין עדיין אצוות בייצור</div>
                     {% endif %}
                 </div>
+                <!-- Встроенный индикатор результата печати наклеек -->
+                <div id="labelsPrintFeedback" class="d-none mb-3"></div>
                 <!-- Шаг 2: Выбор отчёта / Действия -->
                 <h6 class="fw-bold text-muted mb-3">2. בחירת דוח או פעולה</h6>
                 <div class="row g-3">
-                    <!-- Отчёты -->
+                    <!-- Панель 1: Отчёты производства -->
                     <div class="col-md-4">
                         <div class="card h-100">
                             <div class="card-header py-2 px-3">
@@ -114,12 +126,6 @@
                                                     data-station-name="{{ station.label|default:station.name }}"
                                                     data-note="{{ station.note_text|default:'' }}"
                                                     title="{% if station.note_text %}הערה קיימת:
-
-
-
-
-
-
 												        {{ station.note_text }}{% else %}הוסף הערה לדו&quot;ח {{ station.label|default:station.name }}{% endif %}">
                                                 <i class="bi bi-pencil"></i>
                                             </button>
@@ -142,7 +148,92 @@
                                         <i class="bi bi-file-earmark-image me-1"></i>סקיצות
                                     </button>
                                 {% endif %}
-                                <!-- Замеры для раздельной установки -->
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Панель 2: Печать наклеек (заменила CNC) -->
+                    <div class="col-md-4">
+                        <div class="card h-100">
+                            <div class="card-header py-2 px-3 d-flex align-items-center justify-content-between">
+                                <h6 class="fw-bold text-accent mb-0 fs-6">
+                                    <i class="bi bi-tags me-1"></i>מדבקות ייצור
+                                </h6>
+                                {% if is_admin_user %}
+                                    <a href="{% url 'production:order-labels-preview' order.pk %}"
+                                       target="_blank"
+                                       class="text-muted small text-decoration-none"
+                                       title="ניהול וצפייה בטבלת מדבקות (Admin)">
+                                        <i class="bi bi-sliders"></i>
+                                    </a>
+                                {% endif %}
+                            </div>
+                            <div class="card-body d-flex flex-column gap-2 p-3">
+                                {% with phase1_locked=order.has_split_installation %}
+                                    <button type="button"
+                                            class="btn btn-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
+                                            {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
+                                            data-url="{% url 'production:order-labels-print' order.pk %}"
+                                            data-types=""
+                                            data-label-group="all"
+                                            data-base-class="btn-accent"
+                                            data-base-icon="bi-tags-fill"
+                                            data-base-label="כל המדבקות">
+                                        <span class="text-truncate">
+                                            <i class="bi bi-tags-fill me-1 js-lbl-icon"></i>
+                                            <strong class="js-lbl-title">כל המדבקות</strong>
+                                        </span>
+                                        <span class="badge bg-light text-dark ms-1 js-lbl-badge">0/0</span>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
+                                            {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
+                                            data-url="{% url 'production:order-labels-print' order.pk %}"
+                                            data-types="0,1"
+                                            data-label-group="roughing"
+                                            data-base-class="btn-outline-accent"
+                                            data-base-icon="bi-tag"
+                                            data-base-label="מדבקות 0 ו-1">
+                                        <span class="text-truncate">
+                                            <i class="bi bi-tag me-1 js-lbl-icon"></i>
+                                            <span class="js-lbl-title">מדבקות 0 ו-1</span>
+                                        </span>
+                                        <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
+                                            {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
+                                            data-url="{% url 'production:order-labels-print' order.pk %}"
+                                            data-types="2"
+                                            data-label-group="finishing"
+                                            data-base-class="btn-outline-accent"
+                                            data-base-icon="bi-tag"
+                                            data-base-label="מדבקות 2 (פרזול)">
+                                        <span class="text-truncate">
+                                            <i class="bi bi-tag me-1 js-lbl-icon"></i>
+                                            <span class="js-lbl-title">מדבקות 2 (פרזול)</span>
+                                        </span>
+                                        <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
+                                    </button>
+                                {% endwith %}
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Панель 3: Склад и замеры -->
+                    <div class="col-md-4">
+                        <div class="card h-100">
+                            <div class="card-header py-2 px-3">
+                                <h6 class="fw-bold mb-0 fs-6">
+                                    <i class="bi bi-box-seam me-1 text-primary"></i>מחסן ומדידה
+                                </h6>
+                            </div>
+                            <div class="card-body d-flex flex-column gap-2 p-3">
+                                <button type="button"
+                                        class="btn btn-outline-primary btn-sm text-start btn-generate-action"
+                                        data-url="{% url 'production:order-warehouse-setup' order.id %}"
+                                        data-target="_self">
+                                    <i class="bi bi-box-seam me-1"></i>הגדרות מחסן וליקוט
+                                </button>
+                                <!-- Замеры для раздельной установки (перенесено из 1-й панели) -->
                                 {% if order.has_split_installation %}
                                     {% if order.status == 'COMPLETED' or order.status == 'NEW' %}
                                         <button type="button"
@@ -163,62 +254,41 @@
                             </div>
                         </div>
                     </div>
-                    <!-- ЧПУ (фирменный индиго-акцент) -->
-                    <div class="col-md-4">
-                        <div class="card h-100">
-                            <div class="card-header py-2 px-3">
-                                <h6 class="fw-bold text-accent mb-0 fs-6">
-                                    <i class="bi bi-cpu me-1"></i>קבצי מכונות (CNC)
-                                </h6>
-                            </div>
-                            <div class="card-body d-flex flex-column gap-2 p-3">
-                                <button type="button"
-                                        class="btn btn-accent btn-sm text-start btn-generate-action"
-                                        data-url="{% url 'production:order-production-data' order.pk %}">
-                                    <i class="bi bi-file-earmark-zip-fill me-1"></i><strong>הורדת ארכיון (ZIP)</strong>
-                                </button>
-                                <button type="button"
-                                        class="btn btn-outline-accent btn-sm text-start btn-generate-action"
-                                        data-url="{% url 'production:sync_usb' %}?order_id={{ order.pk }}">
-                                    <i class="bi bi-usb-drive me-1"></i>סנכרון ל-USB
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- Наклейки и склад -->
-                    <div class="col-md-4">
-                        <div class="card h-100">
-                            <div class="card-header py-2 px-3">
-                                <h6 class="fw-bold mb-0 fs-6">
-                                    <i class="bi bi-tags me-1 text-primary"></i>מדבקות ומחסן
-                                </h6>
-                            </div>
-                            <div class="card-body d-flex flex-column gap-2 p-3">
-                                {% if order.has_split_installation and order.status == 'PHASE1_PRODUCTION' %}
-                                    <button type="button"
-                                            class="btn btn-primary btn-sm text-start btn-generate-action disabled opacity-50"
-                                            disabled
-                                            title="לא זמין בשלב א'"
-                                            data-url="{% url 'production:station-report' order.pk %}?station=ALL">
-                                        <i class="bi bi-tag-fill me-1"></i><strong>כל המדבקות</strong>
-                                    </button>
-                                {% else %}
-                                    <button type="button"
-                                            class="btn btn-primary btn-sm text-start btn-generate-action"
-                                            data-url="{% url 'production:station-report' order.pk %}?station=ALL">
-                                        <i class="bi bi-tag-fill me-1"></i><strong>כל המדבקות</strong>
-                                    </button>
-                                {% endif %}
-                                <button type="button"
-                                        class="btn btn-outline-primary btn-sm text-start btn-generate-action"
-                                        data-url="{% url 'production:order-warehouse-setup' order.id %}"
-                                        data-target="_self">
-                                    <i class="bi bi-box-seam me-1"></i>הגדרות מחסן וליקוט
-                                </button>
-                            </div>
-                        </div>
-                    </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- Мини-модалка выбора режима при частичной печати (поверх #reportsModal) -->
+<div class="modal fade"
+     id="labelPartialPrintModal"
+     tabindex="-1"
+     aria-hidden="true"
+     style="z-index: 1065">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content shadow-lg">
+            <div class="modal-header py-2">
+                <h6 class="modal-title fw-bold mb-0">
+                    <i class="bi bi-exclamation-circle text-warning me-1"></i>הדפסה חלקית
+                </h6>
+                <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"></button>
+            </div>
+            <div class="modal-body small" id="labelPartialPrintText"></div>
+            <div class="modal-footer flex-column align-items-stretch gap-2 py-2">
+                <button type="button" class="btn btn-primary btn-sm" id="btnPrintMissingOnly">
+                    <i class="bi bi-printer-fill me-1"></i><span id="btnPrintMissingOnlyText">הדפס רק חסרות</span>
+                </button>
+                <button type="button"
+                        class="btn btn-outline-warning text-dark btn-sm"
+                        id="btnPrintReprintAll">
+                    <i class="bi bi-arrow-repeat me-1"></i><span id="btnPrintReprintAllText">הדפס מחדש הכל</span>
+                </button>
+                <button type="button"
+                        class="btn btn-outline-secondary btn-sm"
+                        data-bs-dismiss="modal">ביטול</button>
             </div>
         </div>
     </div>

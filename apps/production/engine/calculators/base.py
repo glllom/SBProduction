@@ -9,7 +9,7 @@ from apps.orders.models import Order, OrderItem, OrderItemsGroup, OrderItemsGrou
 from ..cache import OrderReferenceCache
 from ..schemas import ProductionSpec, SpecBOMItem, SpecCustomizerParam, SpecCustomizerReport
 
-LABEL_CUSTOMIZER_TAGS = {'WINDOW', 'CUSTOM_ROUTING', 'DOOR_CNC', 'HARDWARE_EXTRA'}
+LABEL_CUSTOMIZER_TAGS = {'WINDOW', 'CUSTOM_ROUTING', 'DOOR_CNC', 'HARDWARE_EXTRA', 'ON_LABEL'}
 ENGRAVING_TAGS = {'ENGRAVING', 'FRONT_ENGRAVING', 'FACE_MILLING'}
 
 

@@ -2036,6 +2036,15 @@
             renderOverlayMenu();
         });
 
+        // Prototypes search
+        const protoSearchEl = byId('ps-proto-search');
+        if (protoSearchEl) {
+            protoSearchEl.addEventListener('input', (e) => {
+                state.protoSearch = e.target.value;
+                renderPrototypesList();
+            });
+        }
+
         // Active view switch from layer group headers
         byId('ps-layers-face-hdr').addEventListener('click', () => {
             if (state.activeView !== 'face') {
