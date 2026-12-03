@@ -364,7 +364,7 @@ class OrderTrackingService:
 
             if action == 'complete_item':
                 prog.mark_completed(user=user, source=StationProgressSource.MANUAL)
-                msg = f"דלת #{prog.item.mark} סומנה כהושלמה בתחנת {prog.station.name}."
+                msg = f"דלת #{prog.item.mark} הושלמה {prog.station.name}."
             elif action == 'skip_item':
                 prog.status = StationStatus.SKIPPED
                 prog.completed_at = now
@@ -438,7 +438,7 @@ class OrderTrackingService:
                 if p.status != StationStatus.COMPLETED:
                     p.mark_completed(user=user, source=StationProgressSource.MANUAL)
                     changed += 1
-            msg = f"תחנת {station.name} במנה [{batch_number}] סומנה כהושלמה ({changed} יח')."
+            msg = f"תחנת {station.name} במנה [{batch_number}] הושלמה ({changed} יח')."
         elif action == 'skip_station':
             for p in progs:
                 if p.status in (StationStatus.PENDING, StationStatus.IN_PROGRESS):
