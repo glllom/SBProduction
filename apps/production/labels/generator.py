@@ -357,6 +357,7 @@ class DoorLabelGenerator:
                     state=state,
                     cache=cache,
                     base_width_cm=leaf_w,
+                    base_width_bottom_cm=leaf_w_bottom,
                     base_height_cm=leaf_h,
                 )
                 drafts.append(draft)
@@ -469,6 +470,7 @@ class DoorLabelGenerator:
             state: Any = None,
             cache: Any = None,
             base_width_cm: Optional[float] = None,
+            base_width_bottom_cm: Optional[float] = None,
             base_height_cm: Optional[float] = None,
     ) -> str:
         driver = MachineRegistry.get(machine)
@@ -481,12 +483,24 @@ class DoorLabelGenerator:
         qr_w_cm = base_width_cm if base_width_cm is not None else (draft.get('width') or spec.width or 0)
         qr_h_cm = base_height_cm if base_height_cm is not None else (draft.get('height') or spec.height or 0)
 
+        qr_w_bottom_cm = (
+            base_width_bottom_cm
+            if base_width_bottom_cm is not None
+            else (draft.get('width_bottom') or getattr(spec, 'width_bottom', None))
+        )
+        width_bottom_mm = (
+            cls._cm_to_mm(float(qr_w_bottom_cm))
+            if qr_w_bottom_cm is not None
+            else None
+        )
+
         ctx = MachineContext(
             order_number=str(draft.get('order_number') or ''),
             item_mark=str(draft.get('item_mark') or '1'),
             label_type=int(label_type),
             leaf_role=int(draft.get('leaf_role', DoorLabel.LeafRole.SINGLE)),
             width_mm=cls._cm_to_mm(float(qr_w_cm)),
+            width_bottom_mm=width_bottom_mm,
             height_mm=cls._cm_to_mm(float(qr_h_cm)),
             thickness_mm=thickness_mm,
             edge_type=str(draft.get('edge_type') or spec.wood_edge_type or 'STANDARD'),

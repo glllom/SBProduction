@@ -45,7 +45,8 @@ class MachineContext:
     width_mm: float
     height_mm: float
     thickness_mm: float
-
+    width_bottom_mm: Optional[float] = None
+    
     edge_type: str = 'STANDARD'
     rebate: bool = False
     cnc_program: str = ''
