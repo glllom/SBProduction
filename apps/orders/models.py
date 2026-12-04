@@ -117,7 +117,7 @@ class Order(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="נוצר במערכת")
     current_batch = models.PositiveSmallIntegerField(
         default=1,
-        help_text="מספר האצווה האחרונה של הייצור ששוחררה",
+        help_text="מספר המנה האחרונה של הייצור ששוחררה",
     )
 
     class Meta:
@@ -216,12 +216,12 @@ class Order(models.Model):
         if self.status == OrderStatus.NEW:
             return "העבר לייצור"
         if self.status == OrderStatus.PHASE1_PRODUCTION:
-            return "העבר אצווה לשלב א'"
+            return "העבר מנה לשלב א'"
         if self.status == OrderStatus.PHASE1_READY:
             return "העבר לשלב ב'"
         if self.status in (OrderStatus.COMPLETED, OrderStatus.PARTIALLY_READY):
             return "העבר לייצור השלמות"
-        return "העבר אצווה לייצור"
+        return "העבר מנה לייצור"
 
     def get_quantity(self):
         return sum(gr.quantity for gr in self.groups.all())

@@ -20,7 +20,7 @@
                 <div class="mb-3 p-3 rounded-3 border"
                      style="background-color: var(--sb-bg)">
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="fw-bold text-muted mb-0">1. בחירת אצוות לביצוע</h6>
+                        <h6 class="fw-bold text-muted mb-0">1. בחירת מנות לביצוע</h6>
                         {% if order_batches %}
                             <span class="sb-badge-soft" id="selectedBatchesCounter">
                                 נבחרו {{ order_batches|length }} מתוך {{ order_batches|length }}
@@ -39,7 +39,7 @@
                                                    checked
                                                    title="בחר הכל / בטל בחירה">
                                         </th>
-                                        <th style="width: 95px;">אצווה</th>
+                                        <th style="width: 95px;">מנה</th>
                                         <th style="width: 105px;">תאריך שחרור</th>
                                         <th>דגמים / קבוצות</th>
                                         <th style="width: 75px;" class="text-center">כמות</th>
@@ -63,7 +63,7 @@
                                                        data-p-printed="{{ b.label_stats.p_printed|default:0 }}"
                                                        checked>
                                             </td>
-                                            <td class="fw-bold text-primary">אצווה {{ b.number }}</td>
+                                            <td class="fw-bold text-primary">מנה {{ b.number }}</td>
                                             <td class="text-muted small">{{ b.date|date:"d/m/Y"|default:"-" }}</td>
                                             <td class="small text-truncate"
                                                 style="max-width: 220px"
@@ -78,7 +78,7 @@
                             </table>
                         </div>
                     {% else %}
-                        <div class="text-muted small py-2">אין עדיין אצוות בייצור</div>
+                        <div class="text-muted small py-2">אין עדיין מנות בייצור</div>
                     {% endif %}
                 </div>
                 <!-- Встроенный индикатор результата печати наклеек -->

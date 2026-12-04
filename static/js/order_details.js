@@ -1757,10 +1757,11 @@ $(document).ready(function () {
 
     $(document).on('click', '.btn-generate-action', function (e) {
         e.preventDefault();
-        if ($(this).prop('disabled')) return;
+        const $btn = $(this);
+        if ($btn.prop('disabled')) return;
 
-        const baseUrl = $(this).data('url');
-        const target = $(this).data('target') || '_blank';
+        const baseUrl = $btn.data('url');
+        const target = $btn.data('target') || '_blank';
 
         const selectedBatches = [];
         $('#reportsModal .batch-checkbox:checked').each(function () {
@@ -1768,7 +1769,7 @@ $(document).ready(function () {
         });
 
         if (selectedBatches.length === 0) {
-            window.sbAlert('נא לבחור לפחות אצווה אחת להדפסה.', 'בחירת אצוות', 'warning');
+            window.sbAlert('נא לבחור לפחות מנה אחת להדפסה.', 'בחירת מנות', 'warning');
             return;
         }
 
@@ -1778,17 +1779,20 @@ $(document).ready(function () {
         });
 
         if (target === '_self') {
+            $btn.prop('disabled', true)
+                .html('<span class="spinner-border spinner-border-sm me-1"></span>טוען...');
             window.location.href = urlObj.toString();
-        } else {
-            window.open(urlObj.toString(), target);
+            return;
         }
+
+        window.open(urlObj.toString(), target);
 
         const reportsModalEl = document.getElementById('reportsModal');
         if (reportsModalEl && window.bootstrap) {
             window.bootstrap.Modal.getOrCreateInstance(reportsModalEl).hide();
         }
     });
-
+    
     // --- Выполнение печати наклеек через BarTender API ---
     let pendingPartialPrintCtx = null;
 
@@ -1854,7 +1858,7 @@ $(document).ready(function () {
             selectedBatches.push($(this).val());
         });
         if (selectedBatches.length === 0) {
-            window.sbAlert('נא לבחור לפחות אצווה אחת להדפסה.', 'בחירת אצוות', 'warning');
+            window.sbAlert('נא לבחור לפחות מנה אחת להדפסה.', 'בחירת מנות', 'warning');
             return;
         }
 

@@ -219,7 +219,7 @@ class StationScanAuditLog(models.Model):
     raw_payload = models.CharField(max_length=255, verbose_name='קוד גולמי / מטען')
     station_code = models.CharField(max_length=50, blank=True, verbose_name='קוד תחנה')
     order_number = models.CharField(max_length=50, blank=True, verbose_name='מספר הזמנה')
-    batch_number = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='מספר אצווה')
+    batch_number = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='מספר מנה')
     item_mark = models.CharField(max_length=20, blank=True, verbose_name='סימון פריט')
     source = models.CharField(max_length=20, choices=StationProgressSource.choices,
                               default=StationProgressSource.SCANNER, verbose_name='מקור')
