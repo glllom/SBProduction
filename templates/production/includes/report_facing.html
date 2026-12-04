@@ -10,7 +10,7 @@
                 </h3>
                 <div class="text-muted">
                     <span class="me-3">לקוח: <strong class="text-dark">{{ order.customer }}</strong></span>
-                    <span class="me-3">אצוות: <strong class="text-dark">{{ batches_label }}</strong></span>
+                    <span class="me-3">מנות: <strong class="text-dark">{{ batches_label }}</strong></span>
                     {% if order.completion_date %}
                         <span>תאריך יעד: <strong class="text-dark">{{ order.completion_date|date:"d/m/Y" }}</strong></span>
                     {% endif %}
@@ -123,7 +123,7 @@
     {% else %}
         <div class="alert alert-info text-center shadow-sm p-4 border-0">
             <i class="bi bi-info-circle-fill me-2 text-info fs-4 align-middle"></i>
-            לא נמצאו פריטי חיפוי באצווה זו.
+            לא נמצאו פריטי חיפוי במנה זו.
         </div>
     {% endif %}
 </div>

@@ -100,9 +100,12 @@ class EssepigiDriver(BaseMachineDriver):
         if raw_sides is None:
             raw_sides = getattr(ctx.spec, 'wood_edge_sides', 4) if getattr(ctx.spec, 'has_wood_edge', False) else 4
         edge_sides = int(raw_sides or 0)
+        has_wood_edge = bool(getattr(ctx.spec, 'has_wood_edge', False))
 
+        edge_adj_h_mm = round(3.0 * max(0, 4 - edge_sides), 2) if has_wood_edge else 0.0
         edge_w_mm = round(edge_t_mm * 2.0, 2)
-        edge_h_mm = round(edge_t_mm * max(0, edge_sides - 2), 2)
+        edge_h_mm = round(edge_t_mm * max(0, edge_sides - 2) - edge_adj_h_mm, 2)
+
         rebate_h_mm = 10.0 if has_rebate else 0.0
         rebate_w_mm = 20.0 if has_rebate else 0.0
 
@@ -164,16 +167,8 @@ class EssepigiDriver(BaseMachineDriver):
             lock_macro = ctx.macros.get('lock')
             hinge_macro = ctx.macros.get('hinge')
 
-            # Field 13 - lock's macro (+ суффиксы от модифицирующих кастомизаторов, напр. צוראור -> _e)
-            lock_code = lock_macro.get_macro_name(self.code, family_code=family_code) if lock_macro else ''
-            if lock_code:
-                applied_suffixes: set[str] = set()
-                for cmf in customizer_entries:
-                    suffix = cmf.get_param(self.code, 'lock_suffix', family_code=family_code)
-                    suffix_str = str(suffix).strip() if suffix not in (None, '') else ''
-                    if suffix_str and suffix_str not in applied_suffixes:
-                        lock_code += suffix_str
-                        applied_suffixes.add(suffix_str)
+            # Field 13 - lock's macro (+ суффиксы от ручки, параметров и кастомизаторов)
+            lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
             fields[13] = _fmt(lock_code)
 
             # Field 14 - lock's height (X coordinate, mm)
@@ -216,7 +211,7 @@ class EssepigiDriver(BaseMachineDriver):
             self._fill_machining_slots(fields, ctx, customizer_entries, family_code)
 
         return ",".join(fields)
-    
+
     @staticmethod
     def _collect_customizer_entries(ctx: MachineContext) -> list:
         """Собирает объекты CustomizerMacroFile для обязательных и групповых кастомизаторов."""
@@ -270,12 +265,12 @@ class EssepigiDriver(BaseMachineDriver):
         unassigned_macros: list[str] = []
 
         # Проход 1: макросы с явно заданным слотом (станок -> корень JSON)
-        for cmf in customizer_entries:
-            fname = cmf.get_macro_name(self.code, family_code=family_code)
+        for cmf, gc in customizer_entries:
+            fname = self.resolve_customizer_macro_name(ctx, cmf, gc, family_code=family_code)
             if not fname or fname in assigned_names:
                 continue
 
-            raw_slot = cmf.get_param(self.code, 'slot', family_code=family_code)
+            raw_slot = self._get_param(cmf, 'slot', family_code=family_code)
             if raw_slot in (None, ''):
                 unassigned_macros.append(fname)
                 continue

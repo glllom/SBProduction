@@ -206,6 +206,32 @@ class DoorLabelGenerator:
             features_by_role=features_by_role,
             cache=cache,
         )
+
+        # Активная ручка двери (с учётом возможной замены в spec / BOM, иначе ручка заказа)
+        handle_id = None
+        if spec.has_handle:
+            handle_id = getattr(spec, 'handle_id', None)
+            if not handle_id:
+                handle_bi = next(
+                    (bi for bi in spec.bom_items if str(bi.tag or '').lower() == 'handle'),
+                    None,
+                )
+                handle_id = handle_bi.item_id if handle_bi else None
+            if not handle_id:
+                handle_id = state.order.handle_id
+
+        handle_macro = None
+        if handle_id and door_family:
+            handle_candidates = (
+                    cache.hardware_macros.get((handle_id, door_family.id))
+                    or cache.hardware_macros.get((handle_id, None))
+                    or []
+            )
+            handle_macro = next(
+                (m for m in handle_candidates if m.machining_feature_id is None),
+                handle_candidates[0] if handle_candidates else None,
+            )
+
         for err_msg in (lock_err, hinge_err):
             if err_msg:
                 state.add_error(err_msg)
@@ -322,6 +348,7 @@ class DoorLabelGenerator:
                     cnc_program=cnc_program,
                     rebate=effective_rebate,
                     macros={
+                        'handle': handle_macro,
                         'lock': lock_macro,
                         'hinge': hinge_macro,
                         'front': front_macro_obj,
@@ -370,9 +397,11 @@ class DoorLabelGenerator:
         if raw_sides is None:
             raw_sides = getattr(spec, 'wood_edge_sides', 4) if getattr(spec, 'has_wood_edge', False) else 4
         edge_sides = int(raw_sides or 0)
+        has_wood_edge = bool(getattr(spec, 'has_wood_edge', False))
 
+        edge_adj_h = round(0.3 * max(0, 4 - edge_sides), 2) if has_wood_edge else 0.0
         deduct_w = round(edge_t_cm * 2.0, 2)
-        deduct_h = round(edge_t_cm * max(0, edge_sides - 2), 2)
+        deduct_h = round(edge_t_cm * max(0, edge_sides - 2) - edge_adj_h, 2)
 
         disp_w = round(float(leaf_w) - deduct_w, 2) if leaf_w is not None else None
         disp_w_bottom = round(float(leaf_w_bottom) - deduct_w, 2) if leaf_w_bottom is not None else None
@@ -546,14 +575,24 @@ class DoorLabelGenerator:
             names = ", ".join(f.name for f in role_features)
             return None, f"התנגשות מאפייני עיבוד עבור {target_role}: {names}"
 
-        candidates = cache.hardware_macros.get((hardware_id, door_family.id), [])
+        family_candidates = cache.hardware_macros.get((hardware_id, door_family.id), [])
+        global_candidates = cache.hardware_macros.get((hardware_id, None), [])
 
         if len(role_features) == 1:
             feature = role_features[0]
-            macro = next((m for m in candidates if m.machining_feature_id == feature.id), None)
+            macro = (
+                    next((m for m in family_candidates if m.machining_feature_id == feature.id), None)
+                    or next((m for m in global_candidates if m.machining_feature_id == feature.id), None)
+            )
             if not macro or not macro.file_name:
                 return None, f"חסר קובץ מאקרו עבור '{feature.name}' למשפחת '{door_family.name}'"
             return macro, None
+
+        macro = (
+                next((m for m in family_candidates if m.machining_feature_id is None), None)
+                or next((m for m in global_candidates if m.machining_feature_id is None), None)
+        )
+        return macro, None
 
         macro = next((m for m in candidates if m.machining_feature_id is None), None)
         return macro, None

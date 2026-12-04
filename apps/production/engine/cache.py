@@ -2,6 +2,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from django.db.models import Q
+
 from apps.catalog.models import Customizer, Hardware, Material, ProductModel, Series
 from apps.engineering.models import (
     BOM,
@@ -57,7 +59,7 @@ class OrderReferenceCache:
     # CNC macros
     perimeter_pre_roughing: Optional[PerimeterRoutingFile] = None
     perimeter_by_family: Dict[int, PerimeterRoutingFile] = field(default_factory=dict)
-    hardware_macros: Dict[Tuple[int, int], List[HardwareMacroFile]] = field(default_factory=dict)
+    hardware_macros: Dict[Tuple[int, Optional[int]], List[HardwareMacroFile]] = field(default_factory=dict)
     customizer_macros: Dict[int, CustomizerMacroFile] = field(default_factory=dict)
     front_engravings: Dict[int, str] = field(default_factory=dict)
     front_engraving_files: Dict[int, FrontEngravingFile] = field(default_factory=dict)
@@ -74,7 +76,7 @@ class OrderReferenceCache:
         if not sku:
             return None
         return self.materials_by_sku.get(sku)
-    
+
     @classmethod
     def load_for_order(cls, order, items: List[OrderItem], phase: str = 'phase2') -> 'OrderReferenceCache':
         cache = cls()
@@ -294,26 +296,36 @@ class OrderReferenceCache:
             if cache.perimeter_pre_roughing is None and all_perimeters:
                 cache.perimeter_pre_roughing = all_perimeters[0]
 
-            # Hardware macros
+            # Hardware macros (привязанные к семействам заказа + глобальные с пустым door_families)
+            hw_filter = Q(door_families__isnull=True)
             if family_ids:
-                hw_macros: Dict[Tuple[int, int], List[HardwareMacroFile]] = defaultdict(list)
-                for hmf in (
-                        HardwareMacroFile.objects.filter(door_families__id__in=family_ids)
-                                .select_related('machining_feature')
-                                .prefetch_related('hardware', 'door_families')
-                                .distinct()
-                ):
-                    f_ids = [f.id for f in hmf.door_families.all() if f.id in family_ids]
-                    hw_ids = [h.id for h in hmf.hardware.all()]
-                    for fid in f_ids:
-                        for hid in hw_ids:
-                            hw_macros[(hid, fid)].append(hmf)
-                cache.hardware_macros = dict(hw_macros)
+                hw_filter |= Q(door_families__id__in=family_ids)
+
+            hw_macros: Dict[Tuple[int, Optional[int]], List[HardwareMacroFile]] = defaultdict(list)
+            for hmf in (
+                    HardwareMacroFile.objects.filter(hw_filter)
+                            .select_related('machining_feature')
+                            .prefetch_related('hardware', 'door_families')
+                            .distinct()
+            ):
+                all_fams = list(hmf.door_families.all())
+                hw_ids = [h.id for h in hmf.hardware.all()]
+                if not all_fams:
+                    for hid in hw_ids:
+                        hw_macros[(hid, None)].append(hmf)
+                else:
+                    for fam in all_fams:
+                        if fam.id in family_ids:
+                            for hid in hw_ids:
+                                hw_macros[(hid, fam.id)].append(hmf)
+            cache.hardware_macros = dict(hw_macros)
 
             if customizer_ids:
                 cache.customizer_macros = {
                     cmf.customizer_id: cmf
-                    for cmf in CustomizerMacroFile.objects.filter(customizer_id__in=customizer_ids)
+                    for cmf in CustomizerMacroFile.objects.filter(
+                        customizer_id__in=customizer_ids
+                    ).select_related('customizer')
                 }
 
             if front_ids:

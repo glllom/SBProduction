@@ -652,7 +652,7 @@ class OrderProductionService:
 
         msg = f"סטטוס קבוצה #{group.id} עודכן ל-{group.get_production_state_display()}."
         if rolled_back_phase1:
-            msg += " סטטוס ההזמנה הוחזר ל'ייצור שלב א' להורדת האצווה החדשה."
+            msg += " סטטוס ההזמנה הוחזר ל'ייצור שלב א' להורדת המנה החדשה."
         return msg
 
     @classmethod
@@ -742,7 +742,7 @@ class OrderProductionService:
             raise ValueError("Phase A completion is only possible for orders in 'Phase A Production' status")
         if order.groups.filter(production_state=OrderItemsGroup.ProductionState.NEW).exists():
             raise OrderValidationError(
-                "קיימות קבוצות חדשות שטרם הועברו לייצור — העבר אותן לאצווה או השהה לפני סיום שלב א'."
+                "קיימות קבוצות חדשות שטרם הועברו לייצור — העבר אותן למנה או השהה לפני סיום שלב א'."
             )
 
         with transaction.atomic():

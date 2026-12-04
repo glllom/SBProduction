@@ -19,9 +19,15 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type, Iterator
+
+from django.core.exceptions import ObjectDoesNotExist
+
+_PLACEHOLDER_RE = re.compile(r'\{(par[1-5]|value)\}')
+_PAR_NAME_RE = re.compile(r'^par([1-5])$')
 
 if TYPE_CHECKING:
     from apps.production.library import LibraryBuildScope
@@ -112,6 +118,318 @@ class BaseMachineDriver(ABC):
         raise NotImplementedError(
             f"Драйвер '{self.code}' не реализует генерацию библиотеки (build_library)."
         )
+
+    def _get_param(self, obj, key: str, family_code: str = '', default=None):
+        """Читает параметр из obj.params через MachineParamsMixin (переопределяется в Accord)."""
+        if not obj or not hasattr(obj, 'get_param'):
+            return default
+        return obj.get_param(self.code, key, family_code=family_code, default=default)
+
+    def _get_macro_name(self, obj, family_code: str = '') -> str:
+        """Возвращает имя/код макроса по ключу 'name' с откатом на obj.file_name."""
+        if not obj:
+            return ''
+        val = self._get_param(obj, 'name', family_code=family_code)
+        if val is None or val == '':
+            val = getattr(obj, 'file_name', '') or ''
+        return str(val).strip()
+
+    def _is_macro_enabled(self, obj, family_code: str = '') -> bool:
+        """Позволяет явно отключить кастомизатор для конкретного станка через {"enabled": false}."""
+        return self._get_param(obj, 'enabled', family_code=family_code, default=True) is not False
+
+    @staticmethod
+    def _collect_customizer_entries(ctx: MachineContext) -> List[Tuple[Any, Any]]:
+        """
+        Возвращает список пар (CustomizerMacroFile, GroupCustomizer | None).
+        Групповые кастомизаторы идут первыми, чтобы сохранить их par1..par5,
+        если тот же кастомизатор указан и в обязательных для модели.
+        """
+        state = ctx.state
+        if not state:
+            return []
+
+        cached_map = getattr(ctx.cache, 'customizer_macros', None) if ctx.cache else None
+        pairs: List[Tuple[Any, Any]] = []
+        seen_ids: set[int] = set()
+
+        def _get_cmf(cust):
+            if isinstance(cached_map, dict):
+                return cached_map.get(cust.id)
+            try:
+                return cust.macro_file
+            except ObjectDoesNotExist:
+                return None
+
+        for gc in getattr(state, 'customizers', None) or []:
+            cust = getattr(gc, 'customizer', None)
+            if not cust or cust.id in seen_ids:
+                continue
+            seen_ids.add(cust.id)
+            cmf = _get_cmf(cust)
+            if cmf is not None:
+                pairs.append((cmf, gc))
+
+        product = getattr(state, 'product', None)
+        if product and ctx.cache:
+            req_map = getattr(ctx.cache, 'required_customizers_by_product', None) or {}
+            for cust in req_map.get(product.id, []):
+                if cust.id in seen_ids:
+                    continue
+                seen_ids.add(cust.id)
+                cmf = _get_cmf(cust)
+                if cmf is not None:
+                    pairs.append((cmf, None))
+
+        return pairs
+
+    @staticmethod
+    def _match_dict_key(mapping: Dict[str, Any], value: str) -> Tuple[bool, Any]:
+        """Ищет ключ в словаре (сначала точное совпадение, затем без учёта регистра)."""
+        if value in mapping:
+            return True, mapping[value]
+        target = value.strip().upper()
+        for k, v in mapping.items():
+            if str(k).strip().upper() == target:
+                return True, v
+        return False, None
+
+    def _get_dropdown_param_value(
+            self,
+            ctx: MachineContext,
+            cmf,
+            gc,
+            par_name: str,
+            required: bool = True,
+    ) -> Optional[str]:
+        """
+        Читает значение par1..par5 и гарантирует, что параметр задан через закрытый
+        список опций (parN_options), а не свободный текст.
+        """
+        m = _PAR_NAME_RE.match(str(par_name or '').strip())
+        if not m:
+            if ctx.state:
+                ctx.state.add_error(f"{self.code}: некорректное имя параметра '{par_name}'")
+            return None
+
+        par_num = int(m.group(1))
+        cust = getattr(cmf, 'customizer', None) or (getattr(gc, 'customizer', None) if gc else None)
+        cust_label = getattr(cust, 'name', None) or getattr(cmf, 'file_name', '') or str(cmf)
+
+        options = cust.get_parameter_options(par_num) if cust else []
+        if not options:
+            if ctx.state:
+                ctx.state.add_error(
+                    f"{self.code}: параметр {par_name} в '{cust_label}' не имеет списка выбора"
+                )
+            return None
+
+        raw_val = getattr(gc, par_name, None) if gc is not None else None
+        if raw_val in (None, '') and cust is not None:
+            raw_val = getattr(cust, f'{par_name}_value', None)
+
+        val_str = str(raw_val).strip() if raw_val not in (None, '') else ''
+        if not val_str:
+            if required and ctx.state:
+                ctx.state.add_error(
+                    f"{self.code}: не выбрано значение {par_name} для '{cust_label}' (дверь {ctx.item_mark})"
+                )
+            return None
+
+        opt_map = {k.strip().upper(): k.strip() for k, _ in options}
+        canonical = opt_map.get(val_str.upper())
+        if canonical is None:
+            if ctx.state:
+                ctx.state.add_error(
+                    f"{self.code}: недопустимое значение '{val_str}' для {par_name} в '{cust_label}'"
+                )
+            return None
+
+        return canonical
+
+    def resolve_lock_macro_name(
+            self,
+            ctx: MachineContext,
+            customizer_entries: List[Tuple[Any, Any]],
+            family_code: str = '',
+    ) -> str:
+        """
+        Собирает итоговое имя макроса замка для станка:
+        база из HardwareMacroFile + отсортированные суффиксы от ручки (order=5),
+        lock_suffix_by_param (order=10) и lock_suffix (order=50).
+        """
+        lock_macro = ctx.macros.get('lock')
+        base_name = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
+        if not base_name:
+            return ''
+
+        collected: List[Tuple[int, int, str]] = []  # (order, seq, suffix)
+        seq = 0
+
+        def _append_suffix(raw_cfg, default_order: int) -> None:
+            nonlocal seq
+            if isinstance(raw_cfg, dict):
+                sfx = str(raw_cfg.get('suffix') or '').strip()
+                order = int(raw_cfg.get('order', default_order))
+            elif raw_cfg not in (None, ''):
+                sfx = str(raw_cfg).strip()
+                order = default_order
+            else:
+                return
+            if sfx:
+                collected.append((order, seq, sfx))
+                seq += 1
+
+        # 1. Суффикс от особой ручки (HardwareMacroFile.params)
+        handle_macro = ctx.macros.get('handle')
+        if handle_macro and self._is_macro_enabled(handle_macro, family_code=family_code):
+            h_order = self._get_param(handle_macro, 'lock_suffix_order', family_code=family_code)
+            h_suffix = self._get_param(handle_macro, 'lock_suffix', family_code=family_code)
+            _append_suffix(h_suffix, int(h_order) if h_order is not None else 5)
+
+        # 2. Суффиксы от кастомизаторов и их параметров
+        for cmf, gc in customizer_entries:
+            if not self._is_macro_enabled(cmf, family_code=family_code):
+                continue
+
+            default_order = self._get_param(cmf, 'lock_suffix_order', family_code=family_code)
+
+            by_param = self._get_param(cmf, 'lock_suffix_by_param', family_code=family_code)
+            if isinstance(by_param, dict):
+                param_base_order = int(default_order) if default_order is not None else 10
+                for par_name, options_map in by_param.items():
+                    if not isinstance(options_map, dict):
+                        continue
+                    val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=False)
+                    if not val_str:
+                        continue
+                    found, matched = self._match_dict_key(options_map, val_str)
+                    if found:
+                        _append_suffix(matched, param_base_order)
+
+            raw_suffix = self._get_param(cmf, 'lock_suffix', family_code=family_code)
+            _append_suffix(raw_suffix, int(default_order) if default_order is not None else 50)
+
+        collected.sort(key=lambda item: (item[0], item[1]))
+        seen_suffixes: set[str] = set()
+        result = base_name
+        for _, _, sfx in collected:
+            if sfx not in seen_suffixes:
+                result += sfx
+                seen_suffixes.add(sfx)
+        return result
+
+    def resolve_customizer_value(
+            self,
+            ctx: MachineContext,
+            cmf,
+            gc,
+            family_code: str = '',
+    ) -> Tuple[Optional[str], bool]:
+        """
+        Вычисляет значение параметра кастомизатора из JSON:
+          1. param_map: {"par1": {"200": "1"}, "par2": {"100": "1"}, ...} -> склейка "1122"
+          2. value_params: "par1" или ["par1", "par2"] -> прямая подстановка ключей списка (напр. "25")
+          3. value: явное статическое значение в JSON
+        Возвращает (значение_или_None, использовался_ли_динамический_расчёт).
+        """
+        cust = getattr(cmf, 'customizer', None)
+        cust_label = getattr(cust, 'name', None) or getattr(cmf, 'file_name', '') or str(cmf)
+
+        # 1. Маппинг параметров -> склейка в одно значение (например, 1122)
+        param_map = self._get_param(cmf, 'param_map', family_code=family_code)
+        if isinstance(param_map, dict) and param_map:
+            chunks: List[str] = []
+            for par_name, mapping in param_map.items():
+                val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=True)
+                if val_str is None:
+                    return None, True
+
+                if mapping in ('raw', True) or (isinstance(mapping, dict) and not mapping):
+                    chunks.append(val_str)
+                elif isinstance(mapping, dict):
+                    found, mapped = self._match_dict_key(mapping, val_str)
+                    if not found or mapped in (None, ''):
+                        if ctx.state:
+                            ctx.state.add_error(
+                                f"{self.code}: нет кода ЧПУ для {par_name}='{val_str}' в '{cust_label}'"
+                            )
+                        return None, True
+                    chunks.append(str(mapped).strip())
+                else:
+                    if ctx.state:
+                        ctx.state.add_error(
+                            f"{self.code}: некорректный param_map.{par_name} в '{cust_label}'"
+                        )
+                    return None, True
+
+            return "".join(chunks), True
+
+        # 2. Прямое чтение одного или нескольких dropdown-параметров (например, tris -> 25)
+        value_params = self._get_param(cmf, 'value_params', family_code=family_code)
+        if value_params:
+            params_list = [value_params] if isinstance(value_params, str) else list(value_params)
+            chunks = []
+            for par_name in params_list:
+                val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=True)
+                if val_str is None:
+                    return None, True
+                chunks.append(val_str)
+            return "".join(chunks), True
+
+        # 3. Статическое значение из JSON (если задано явно)
+        static_val = self._get_param(cmf, 'value', family_code=family_code)
+        if static_val not in (None, ''):
+            return str(static_val).strip(), False
+
+        return None, False
+
+    def resolve_customizer_macro_name(
+            self,
+            ctx: MachineContext,
+            cmf,
+            gc,
+            family_code: str = '',
+    ) -> str:
+        """
+        Собирает готовое имя макроса кастомизатора (для Essepigi и аналогичных станков):
+          - поддерживает плейсхолдеры {par1}..{par5} и {value} в имени;
+          - если плейсхолдеров нет, но заданы param_map / value_params -> доклеивает значение в хвост
+            (напр. 'tris' + '25' -> 'tris25').
+        """
+        if not self._is_macro_enabled(cmf, family_code=family_code):
+            return ''
+
+        template = self._get_macro_name(cmf, family_code=family_code)
+        if not template:
+            return ''
+
+        tokens = _PLACEHOLDER_RE.findall(template)
+        if tokens:
+            replacements: Dict[str, str] = {}
+            if 'value' in tokens:
+                dyn_val, _ = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
+                if not dyn_val:
+                    return ''
+                replacements['value'] = dyn_val
+
+            for token in tokens:
+                if token == 'value' or token in replacements:
+                    continue
+                val_str = self._get_dropdown_param_value(ctx, cmf, gc, token, required=True)
+                if val_str is None:
+                    return ''
+                replacements[token] = val_str
+
+            return _PLACEHOLDER_RE.sub(lambda m: replacements[m.group(1)], template)
+
+        dyn_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
+        if has_dynamic:
+            if not dyn_val:
+                return ''
+            return f"{template}{dyn_val}"
+
+        return template
 
 
 class MachineRegistry:

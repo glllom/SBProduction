@@ -1542,18 +1542,21 @@ $(document).ready(function () {
         $('#reportsModal .batch-row').each(function () {
             const $row = $(this);
             const $cb = $row.find('.batch-checkbox');
+            const pTotal = parseInt($cb.attr('data-p-total') || '0', 10);
+            const pPrinted = parseInt($cb.attr('data-p-printed') || '0', 10);
             const rTotal = parseInt($cb.attr('data-r-total') || '0', 10);
             const rPrinted = parseInt($cb.attr('data-r-printed') || '0', 10);
             const fTotal = parseInt($cb.attr('data-f-total') || '0', 10);
             const fPrinted = parseInt($cb.attr('data-f-printed') || '0', 10);
 
             const $cell = $row.find('.js-batch-labels-status');
-            if (rTotal === 0 && fTotal === 0) {
+            if (pTotal === 0 && rTotal === 0 && fTotal === 0) {
                 $cell.html('<span class="text-muted small">—</span>');
                 return;
             }
             $cell.html(
-                formatMiniPill('0/1', rPrinted, rTotal) +
+                formatMiniPill('0', pPrinted, pTotal) +
+                formatMiniPill('1', rPrinted, rTotal) +
                 formatMiniPill('2', fPrinted, fTotal)
             );
         });
@@ -1564,7 +1567,13 @@ $(document).ready(function () {
         $('#reportsModal .batch-checkbox').each(function () {
             const $cb = $(this);
             const bKey = String($cb.val());
-            const st = batchStats[bKey] || {r_total: 0, r_printed: 0, f_total: 0, f_printed: 0};
+            const st = batchStats[bKey] || {
+                p_total: 0, p_printed: 0,
+                r_total: 0, r_printed: 0,
+                f_total: 0, f_printed: 0
+            };
+            $cb.attr('data-p-total', st.p_total || 0);
+            $cb.attr('data-p-printed', st.p_printed || 0);
             $cb.attr('data-r-total', st.r_total || 0);
             $cb.attr('data-r-printed', st.r_printed || 0);
             $cb.attr('data-f-total', st.f_total || 0);
@@ -1577,22 +1586,27 @@ $(document).ready(function () {
     function getCheckedBatchesLabelTotals() {
         const totals = {
             all: {total: 0, printed: 0},
+            pre_roughing: {total: 0, printed: 0},
             roughing: {total: 0, printed: 0},
             finishing: {total: 0, printed: 0}
         };
         $('#reportsModal .batch-checkbox:checked').each(function () {
             const $cb = $(this);
+            const pt = parseInt($cb.attr('data-p-total') || '0', 10);
+            const pp = parseInt($cb.attr('data-p-printed') || '0', 10);
             const rt = parseInt($cb.attr('data-r-total') || '0', 10);
             const rp = parseInt($cb.attr('data-r-printed') || '0', 10);
             const ft = parseInt($cb.attr('data-f-total') || '0', 10);
             const fp = parseInt($cb.attr('data-f-printed') || '0', 10);
 
+            totals.pre_roughing.total += pt;
+            totals.pre_roughing.printed += pp;
             totals.roughing.total += rt;
             totals.roughing.printed += rp;
             totals.finishing.total += ft;
             totals.finishing.printed += fp;
-            totals.all.total += (rt + ft);
-            totals.all.printed += (rp + fp);
+            totals.all.total += (pt + rt + ft);
+            totals.all.printed += (pp + rp + fp);
         });
         return totals;
     }
@@ -1743,10 +1757,11 @@ $(document).ready(function () {
 
     $(document).on('click', '.btn-generate-action', function (e) {
         e.preventDefault();
-        if ($(this).prop('disabled')) return;
+        const $btn = $(this);
+        if ($btn.prop('disabled')) return;
 
-        const baseUrl = $(this).data('url');
-        const target = $(this).data('target') || '_blank';
+        const baseUrl = $btn.data('url');
+        const target = $btn.data('target') || '_blank';
 
         const selectedBatches = [];
         $('#reportsModal .batch-checkbox:checked').each(function () {
@@ -1754,7 +1769,7 @@ $(document).ready(function () {
         });
 
         if (selectedBatches.length === 0) {
-            window.sbAlert('נא לבחור לפחות אצווה אחת להדפסה.', 'בחירת אצוות', 'warning');
+            window.sbAlert('נא לבחור לפחות מנה אחת להדפסה.', 'בחירת מנות', 'warning');
             return;
         }
 
@@ -1764,17 +1779,20 @@ $(document).ready(function () {
         });
 
         if (target === '_self') {
+            $btn.prop('disabled', true)
+                .html('<span class="spinner-border spinner-border-sm me-1"></span>טוען...');
             window.location.href = urlObj.toString();
-        } else {
-            window.open(urlObj.toString(), target);
+            return;
         }
+
+        window.open(urlObj.toString(), target);
 
         const reportsModalEl = document.getElementById('reportsModal');
         if (reportsModalEl && window.bootstrap) {
             window.bootstrap.Modal.getOrCreateInstance(reportsModalEl).hide();
         }
     });
-
+    
     // --- Выполнение печати наклеек через BarTender API ---
     let pendingPartialPrintCtx = null;
 
@@ -1840,11 +1858,12 @@ $(document).ready(function () {
             selectedBatches.push($(this).val());
         });
         if (selectedBatches.length === 0) {
-            window.sbAlert('נא לבחור לפחות אצווה אחת להדפסה.', 'בחירת אצוות', 'warning');
+            window.sbAlert('נא לבחור לפחות מנה אחת להדפסה.', 'בחירת מנות', 'warning');
             return;
         }
 
-        const types = String($btn.data('types') || '');
+        const rawTypes = $btn.attr('data-types');
+        const types = (rawTypes !== undefined && rawTypes !== null) ? String(rawTypes).trim() : '';
         const state = $btn.data('print-state');
         const total = parseInt($btn.data('total-count') || '0', 10);
         const printed = parseInt($btn.data('printed-count') || '0', 10);
@@ -1902,7 +1921,7 @@ $(document).ready(function () {
             executeLabelsPrint(ctx.$btn, ctx.batches, ctx.types, false);
         }
     });
-    
+
     // --- Комментарии к отчётам станций (#stationNoteModal поверх #reportsModal) ---
     let activeStationNoteBtn = null;
 

@@ -22,7 +22,7 @@ class CncLimitsConfig(BaseModel):
     essepigi_min_w: float = Field(default=60.0, ge=0)
     essepigi_max_w: float = Field(default=100.0, ge=0)
     essepigi_min_h: float = Field(default=180.0, ge=0)
-    essepigi_max_h: float = Field(default=230.0, ge=0)
+    essepigi_max_h: float = Field(default=245.0, ge=0)
 
 
 class EngineeringRulesConfig(BaseModel):

@@ -7,10 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import re
-import urllib.error
-import urllib.request
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from django.conf import settings
@@ -20,8 +17,10 @@ from django.utils import timezone
 from apps.orders.models import Order, OrderItem, OrderItemsGroup
 from apps.production.models import DoorLabel
 
-ROUGHING_TYPES = (
+PRE_ROUGHING_TYPES = (
     int(DoorLabel.LabelType.PRE_ROUGHING),
+)
+ROUGHING_TYPES = (
     int(DoorLabel.LabelType.ROUGHING),
 )
 FINISHING_TYPES = (
@@ -59,6 +58,8 @@ def get_order_label_batch_stats(order: Order) -> Dict[str, Dict[str, int]]:
             continue
         key = str(batch_num)
         bucket = stats.setdefault(key, {
+            'p_total': 0,
+            'p_printed': 0,
             'r_total': 0,
             'r_printed': 0,
             'f_total': 0,
@@ -71,7 +72,11 @@ def get_order_label_batch_stats(order: Order) -> Dict[str, Dict[str, int]]:
         if is_printed:
             bucket['all_printed'] += 1
 
-        if label_type in ROUGHING_TYPES:
+        if label_type in PRE_ROUGHING_TYPES:
+            bucket['p_total'] += 1
+            if is_printed:
+                bucket['p_printed'] += 1
+        elif label_type in ROUGHING_TYPES:
             bucket['r_total'] += 1
             if is_printed:
                 bucket['r_printed'] += 1
@@ -118,7 +123,7 @@ def build_labels_csv_bytes(labels: Iterable[DoorLabel]) -> bytes:
     fields = list(DoorLabel._meta.concrete_fields)
     buf = io.StringIO()
     buf.write('\ufeff')  # UTF-8 BOM для корректного чтения иврита в BarTender 2016
-    writer = csv.writer(buf, lineterminator='\r\n')
+    writer = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator='\r\n')
     writer.writerow([f.column for f in fields])
 
     for lbl in labels:
@@ -127,55 +132,62 @@ def build_labels_csv_bytes(labels: Iterable[DoorLabel]) -> bytes:
     return buf.getvalue().encode('utf-8')
 
 
+import os
+import time
+import uuid
+from pathlib import Path
+
+
 def send_csv_to_bartender(csv_bytes: bytes) -> Tuple[bool, str]:
     """
-    Отправляет CSV в BarTender 2016 Web Service Integration.
+    Записывает CSV в сетевую папку PrintDrop (атомарно через .part -> .csv)
+    и ждёт переноса файла в Done или Error службой BarTender Integration Service.
     Возвращает (success, error_message).
     """
-    bt_url = (getattr(settings, 'BARTENDER_INTEGRATION_URL', '') or '').strip()
-    if not bt_url:
-        return False, 'כתובת שרת ההדפסה (BARTENDER_INTEGRATION_URL) לא מוגדרת בהגדרות.'
+    drop_dir_raw = (getattr(settings, 'BARTENDER_DROP_DIR', '') or '').strip()
+    if not drop_dir_raw:
+        return False, 'לא הוגדרה תיקיית הדפסה (BARTENDER_DROP_DIR) בהגדרות.'
 
+    drop_dir = Path(drop_dir_raw)
+    done_dir = drop_dir / 'Done'
+    error_dir = drop_dir / 'Error'
     timeout = int(getattr(settings, 'BARTENDER_INTEGRATION_TIMEOUT', 45))
-    req = urllib.request.Request(
-        bt_url,
-        data=csv_bytes,
-        headers={'Content-Type': 'text/csv; charset=utf-8'},
-        method='POST',
-    )
+
+    base_name = f'door_labels_{uuid.uuid4().hex[:12]}'
+    csv_name = f'{base_name}.csv'
+    part_path = drop_dir / f'{base_name}.part'
+    csv_path = drop_dir / csv_name
+    done_path = done_dir / csv_name
+    error_path = error_dir / csv_name
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            status_code = getattr(resp, 'status', 200)
-            body_text = resp.read().decode('utf-8', errors='replace').strip()
-            if status_code >= 400:
-                return False, f'שרת BarTender החזיר שגיאה HTTP {status_code}: {body_text[:200]}'
+        drop_dir.mkdir(parents=True, exist_ok=True)
+        done_dir.mkdir(parents=True, exist_ok=True)
+        error_dir.mkdir(parents=True, exist_ok=True)
 
-            # BarTender Integration может вернуть 200 OK с JSON-статусом Faulted/Error
-            if body_text.startswith('{'):
-                try:
-                    data = json.loads(body_text)
-                    bt_status = str(data.get('Status') or data.get('status') or '').lower()
-                    if bt_status in ('faulted', 'error', 'failed') or data.get('HasErrors') is True:
-                        err = data.get('ErrorMessage') or data.get('Message') or body_text[:200]
-                        return False, f'שגיאת הדפסה ב-BarTender: {err}'
-                except ValueError:
-                    pass
+        with open(part_path, 'wb') as f:
+            f.write(csv_bytes)
+            f.flush()
+            os.fsync(f.fileno())
 
-            return True, ''
-    except urllib.error.HTTPError as exc:
-        err_body = ''
+        os.replace(part_path, csv_path)
+    except OSError as exc:
         try:
-            err_body = exc.read().decode('utf-8', errors='replace')[:200]
-        except Exception:
+            if part_path.exists():
+                part_path.unlink()
+        except OSError:
             pass
-        return False, f'שגיאה משרת BarTender (HTTP {exc.code}): {err_body or exc.reason}'
-    except urllib.error.URLError as exc:
-        return False, f'אין תקשורת עם מחשב ההדפסה (BarTender): {exc.reason}'
-    except TimeoutError:
-        return False, 'פג הזמן להמתנה לאישור מהמדפסת (Timeout). בדוק אם חסרה מדבקה/רדיד או שהמדפסת כבויה.'
-    except Exception as exc:
-        return False, f'שגיאה לא צפויה בשליחה להדפסה: {exc}'
+        return False, f'שגיאה בכתיבת קובץ ההדפסה לתיקיית הרשת: {exc}'
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if done_path.exists():
+            return True, ''
+        if error_path.exists():
+            return False, f'הקובץ {csv_name} הועבר לתיקיית Error ב-BarTender.'
+        time.sleep(0.5)
+
+    return False, 'פג הזמן להמתנה לאישור מהמדפסת (Timeout). בדוק את שירות BarTender או את המדפסת.'
 
 
 def mark_labels_printed(label_ids: List[int]) -> int:

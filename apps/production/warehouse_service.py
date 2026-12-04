@@ -19,8 +19,13 @@ class WarehousePackingSlipService:
 
     @classmethod
     def ensure_initialized(cls, order: Order):
-        if order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
-            cls.recalculate(order)
+        if order.warehouse_state != Order.WarehouseState.UNINITIALIZED:
+            return
+        with transaction.atomic():
+            locked_order = Order.objects.select_for_update().get(pk=order.pk)
+            if locked_order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
+                cls.recalculate(locked_order)
+                order.warehouse_state = locked_order.warehouse_state
 
     @staticmethod
     def _fmt_num(val: float) -> str:
@@ -49,10 +54,11 @@ class WarehousePackingSlipService:
     @classmethod
     @transaction.atomic
     def recalculate(cls, order: Order):
-        if order.warehouse_state == Order.WarehouseState.LOCKED:
+        locked_order = Order.objects.select_for_update().get(pk=order.pk)
+        if locked_order.warehouse_state == Order.WarehouseState.LOCKED:
             raise ValueError("התעודה נעולה — לא ניתן לחשב מחדש.")
 
-        order.warehouse_items.all().delete()
+        locked_order.warehouse_items.all().delete()
 
         # Берём все активные позиции заказа (включая WAITING при раздельном монтаже, исключая только CANCELED)
         rich_items = list(
@@ -494,10 +500,11 @@ class WarehousePackingSlipService:
 
         OrderWarehouseItem.objects.bulk_create(items_to_create)
 
-        if order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
+        if locked_order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
+            locked_order.warehouse_state = Order.WarehouseState.DRAFT
+            locked_order.save(update_fields=['warehouse_state'])
             order.warehouse_state = Order.WarehouseState.DRAFT
-            order.save(update_fields=['warehouse_state'])
-
+            
     @staticmethod
     def _guess_category_by_tag(tag: str) -> str:
         t = (tag or '').lower()

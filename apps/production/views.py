@@ -1292,7 +1292,7 @@ def _build_station_report_context(order, station, station_code, spec_obj, servic
                 effective_batches = list(raw_batches.keys())
 
         res = ProductionDataService.extract_report_items(spec_obj, effective_batches)
-        report_items, batches_label = (res[0], res[1]) if res[0] is not None else ([], "לא נבחרה אצווה")
+        report_items, batches_label = (res[0], res[1]) if res[0] is not None else ([], "לא נבחרה מנה")
         station_items = [
             it for it in report_items
             if (getattr(it, 'item_id', None) if hasattr(it, 'item_id') else it.get('item_id')) in filtered_item_ids

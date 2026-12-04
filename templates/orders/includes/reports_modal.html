@@ -20,7 +20,7 @@
                 <div class="mb-3 p-3 rounded-3 border"
                      style="background-color: var(--sb-bg)">
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="fw-bold text-muted mb-0">1. בחירת אצוות לביצוע</h6>
+                        <h6 class="fw-bold text-muted mb-0">1. בחירת מנות לביצוע</h6>
                         {% if order_batches %}
                             <span class="sb-badge-soft" id="selectedBatchesCounter">
                                 נבחרו {{ order_batches|length }} מתוך {{ order_batches|length }}
@@ -39,7 +39,7 @@
                                                    checked
                                                    title="בחר הכל / בטל בחירה">
                                         </th>
-                                        <th style="width: 95px;">אצווה</th>
+                                        <th style="width: 95px;">מנה</th>
                                         <th style="width: 105px;">תאריך שחרור</th>
                                         <th>דגמים / קבוצות</th>
                                         <th style="width: 75px;" class="text-center">כמות</th>
@@ -59,9 +59,11 @@
                                                        data-r-printed="{{ b.label_stats.r_printed|default:0 }}"
                                                        data-f-total="{{ b.label_stats.f_total|default:0 }}"
                                                        data-f-printed="{{ b.label_stats.f_printed|default:0 }}"
+                                                       data-p-total="{{ b.label_stats.p_total|default:0 }}"
+                                                       data-p-printed="{{ b.label_stats.p_printed|default:0 }}"
                                                        checked>
                                             </td>
-                                            <td class="fw-bold text-primary">אצווה {{ b.number }}</td>
+                                            <td class="fw-bold text-primary">מנה {{ b.number }}</td>
                                             <td class="text-muted small">{{ b.date|date:"d/m/Y"|default:"-" }}</td>
                                             <td class="small text-truncate"
                                                 style="max-width: 220px"
@@ -76,7 +78,7 @@
                             </table>
                         </div>
                     {% else %}
-                        <div class="text-muted small py-2">אין עדיין אצוות בייצור</div>
+                        <div class="text-muted small py-2">אין עדיין מנות בייצור</div>
                     {% endif %}
                 </div>
                 <!-- Встроенный индикатор результата печати наклеек -->
@@ -188,14 +190,29 @@
                                             class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
                                             {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
                                             data-url="{% url 'production:order-labels-print' order.pk %}"
-                                            data-types="0,1"
+                                            data-types="0"
+                                            data-label-group="pre_roughing"
+                                            data-base-class="btn-outline-accent"
+                                            data-base-icon="bi-tag"
+                                            data-base-label="מדבקות 0 (טרום-הקצעה)">
+                                        <span class="text-truncate">
+                                            <i class="bi bi-tag me-1 js-lbl-icon"></i>
+                                            <span class="js-lbl-title">מדבקות 0 (טרום-הקצעה)</span>
+                                        </span>
+                                        <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-accent btn-sm d-flex justify-content-between align-items-center btn-print-labels-action{% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %} js-phase-locked disabled opacity-50{% endif %}"
+                                            {% if phase1_locked and order.status == 'PHASE1_PRODUCTION' %}disabled title="לא זמין בשלב א'"{% endif %}
+                                            data-url="{% url 'production:order-labels-print' order.pk %}"
+                                            data-types="1"
                                             data-label-group="roughing"
                                             data-base-class="btn-outline-accent"
                                             data-base-icon="bi-tag"
-                                            data-base-label="מדבקות 0 ו-1">
+                                            data-base-label="מדבקות 1 (הקצעה)">
                                         <span class="text-truncate">
                                             <i class="bi bi-tag me-1 js-lbl-icon"></i>
-                                            <span class="js-lbl-title">מדבקות 0 ו-1</span>
+                                            <span class="js-lbl-title">מדבקות 1 (הקצעה)</span>
                                         </span>
                                         <span class="badge bg-secondary-subtle text-secondary ms-1 js-lbl-badge">0/0</span>
                                     </button>

@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from abc import abstractmethod
 
-from django.core.exceptions import ObjectDoesNotExist
-
 from apps.production.models import DoorLabel
 from .registry import BaseMachineDriver, MachineContext, register_machine
 
@@ -45,8 +43,61 @@ def _ensure_ext(path: str, ext: str = ".pgmx") -> str:
 class _BaseAccordDriver(BaseMachineDriver):
     """Общая логика сборки QR-строк для всех режимов SCM Accord."""
 
-    FILE_EXT = ".pgmx"
-    PARAM_COUNT = 6  # p1..p6
+    FILE_EXT = ".pgm"
+
+    def _collect_customizer_kv_pairs(
+            self,
+            ctx: MachineContext,
+            customizer_entries: list,
+            family_code: str,
+    ) -> list[tuple[str, str]]:
+        """
+        Формирует список (key, value) для активных кастомизаторов на Accord:
+          - key берётся из ACCORD.name -> root.name -> file_name (если пусто — кастомизатор пропускается);
+          - если заданы param_map / value_params -> подставляется вычисленное значение (25, 1122);
+          - если параметров нет -> передаётся логическая '1' (напр. gu=1).
+        """
+        pairs: list[tuple[str, str]] = []
+        seen_keys: set[str] = set()
+
+        for cmf, gc in customizer_entries:
+            if not self._is_macro_enabled(cmf, family_code=family_code):
+                continue
+
+            key = self._get_macro_name(cmf, family_code=family_code)
+            if not key:
+                continue
+
+            if any(ch.isspace() or ch == '=' for ch in key):
+                if ctx.state:
+                    ctx.state.add_error(f"{self.code}: некорректное имя параметра '{key}' (пробелы и '=' запрещены)")
+                continue
+
+            resolved_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
+            if has_dynamic:
+                if not resolved_val:
+                    continue  # ошибка уже добавлена в ctx.state
+                val_str = resolved_val
+            else:
+                val_str = _fmt(resolved_val, default="1") if resolved_val not in (None, '') else "1"
+
+            if any(ch.isspace() for ch in val_str):
+                if ctx.state:
+                    ctx.state.add_error(f"{self.code}: значение '{val_str}' для '{key}' содержит пробелы")
+                continue
+
+            key_norm = key.lower()
+            if key_norm in seen_keys:
+                if ctx.state:
+                    ctx.state.add_error(
+                        f"{self.code}: конфликт дублирующегося параметра '{key}' (дверь {ctx.item_mark})"
+                    )
+                continue
+
+            seen_keys.add(key_norm)
+            pairs.append((key, val_str))
+
+        return pairs
 
     def build_qr_payload(self, ctx: MachineContext) -> str:
         family_code = self._resolve_family_code(ctx)
@@ -55,31 +106,34 @@ class _BaseAccordDriver(BaseMachineDriver):
         # 1. Путь и имя файла (реализуется в подклассе)
         file_path = self._build_file_path(ctx, family_code, customizer_entries)
 
-        # 2. Габариты полотна в мм без доп. вычислений (без '=')
+        # 2. Габариты полотна в мм (без '=')
         dimensions = [
             f"DX{_fmt(ctx.height_mm)}",
             f"DY{_fmt(ctx.width_mm)}",
             f"DZ{_fmt(ctx.thickness_mm)}",
         ]
 
-        # 3. Параметры (с '=')
+        # 3. Параметры замка, петель, гравировки и кастомизаторов
         is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING
         if is_finishing:
             lock_val = self._resolve_lock_height_mm(ctx)
             hinge_vals = self._resolve_hinge_heights_mm(ctx)
             en_val = self._resolve_engraving_param(ctx, family_code)
-            p_vals = self._collect_customizer_params(ctx, customizer_entries, family_code)
+            custom_kv = self._collect_customizer_kv_pairs(ctx, customizer_entries, family_code)
         else:
-            # Для обгонок (0/1) параметры финишной обработки обнуляем
             lock_val = "0"
             hinge_vals = ["0"] * 5
             en_val = "0"
-            p_vals = ["0"] * self.PARAM_COUNT
+            custom_kv = []
 
         parts = [file_path, *dimensions, f"lock={lock_val}"]
         parts.extend(f"h{i + 1}={val}" for i, val in enumerate(hinge_vals))
-        parts.append(f"en={en_val}")
-        parts.extend(f"p{i + 1}={val}" for i, val in enumerate(p_vals))
+
+        if is_finishing:
+            if en_val and en_val != "0":
+                parts.append(f"en={en_val}")
+            for key, val in custom_kv:
+                parts.append(f"{key}={val}")
 
         return " ".join(parts)
 
@@ -237,102 +291,6 @@ class _BaseAccordDriver(BaseMachineDriver):
             raw = front_obj or ctx.draft.get('front_program_code') or ''
         return _fmt(raw)
 
-    @staticmethod
-    def _collect_customizer_entries(ctx: MachineContext) -> list:
-        """Собирает объекты CustomizerMacroFile для обязательных и групповых кастомизаторов."""
-        state = ctx.state
-        if not state:
-            return []
-
-        cached_map = getattr(ctx.cache, 'customizer_macros', None) if ctx.cache else None
-        customizers = []
-        seen_ids: set[int] = set()
-
-        product = getattr(state, 'product', None)
-        if product and ctx.cache:
-            req_map = getattr(ctx.cache, 'required_customizers_by_product', None) or {}
-            for cust in req_map.get(product.id, []):
-                if cust.id not in seen_ids:
-                    seen_ids.add(cust.id)
-                    customizers.append(cust)
-
-        for gc in getattr(state, 'customizers', None) or []:
-            cust = getattr(gc, 'customizer', None)
-            if cust and cust.id not in seen_ids:
-                seen_ids.add(cust.id)
-                customizers.append(cust)
-
-        entries = []
-        for cust in customizers:
-            cmf = None
-            if isinstance(cached_map, dict):
-                cmf = cached_map.get(cust.id)
-            else:
-                try:
-                    cmf = cust.macro_file
-                except ObjectDoesNotExist:
-                    cmf = None
-
-            if cmf is not None:
-                entries.append(cmf)
-
-        return entries
-
-    def _collect_customizer_params(
-            self,
-            ctx: MachineContext,
-            customizer_entries: list,
-            family_code: str,
-    ) -> list[str]:
-        """
-        Заполняет p1..p6 из params объекта CustomizerMacroFile:
-          1. Явные ключи p1..p6:       {"ACCORD_STD": {"p1": 1, "p2": 50}}
-          2. Номер слота (1..6) + val: {"ACCORD_STD": {"slot": 3, "value": 1}} (или "name")
-          3. Значение без слота:       {"ACCORD_STD": {"name": 12}} -> первый свободный p1..p6
-        """
-        values = ["0"] * self.PARAM_COUNT
-        unassigned: list[str] = []
-
-        for cmf in customizer_entries:
-            explicit_found = False
-            for idx in range(1, self.PARAM_COUNT + 1):
-                raw_p = self._get_param(cmf, f'p{idx}', family_code=family_code)
-                if raw_p not in (None, ''):
-                    values[idx - 1] = _fmt(raw_p)
-                    explicit_found = True
-            if explicit_found:
-                continue
-
-            raw_slot = self._get_param(cmf, 'slot', family_code=family_code)
-            raw_val = self._get_param(cmf, 'value', family_code=family_code)
-            if raw_val in (None, ''):
-                raw_val = self._get_param(cmf, 'name', family_code=family_code)
-
-            if raw_slot not in (None, ''):
-                try:
-                    slot = int(raw_slot)
-                except (ValueError, TypeError):
-                    if ctx.state:
-                        ctx.state.add_error(f"{self.code}: некорректный слот '{raw_slot}'")
-                    continue
-
-                if 1 <= slot <= self.PARAM_COUNT:
-                    values[slot - 1] = _fmt(raw_val, default="1")
-                elif ctx.state:
-                    ctx.state.add_error(f"{self.code}: недопустимый слот p{slot} (допустимо 1–6)")
-                continue
-
-            if raw_val not in (None, ''):
-                unassigned.append(_fmt(raw_val))
-
-        for val in unassigned:
-            for idx in range(self.PARAM_COUNT):
-                if values[idx] == "0":
-                    values[idx] = val
-                    break
-
-        return values
-
 
 @register_machine('ACCORD_STD', label='Accord (ספרייה)')
 class AccordStandardDriver(_BaseAccordDriver):
@@ -354,14 +312,8 @@ class AccordStandardDriver(_BaseAccordDriver):
             prog = _ensure_ext(ctx.cnc_program.strip(), self.FILE_EXT)
             return f"{root}\\{prog}"
 
-        # Макрос замка (+ lock_suffix)
-        lock_macro = ctx.macros.get('lock')
-        lock_code = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
-        if lock_code:
-            for cmf in customizer_entries:
-                suffix = self._get_param(cmf, 'lock_suffix', family_code=family_code)
-                if suffix not in (None, ''):
-                    lock_code += str(suffix).strip()
+        # Макрос замка (+ суффиксы от ручки, параметров и кастомизаторов в едином порядке)
+        lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
         lock_dir = lock_code or self.NO_MACRO_FALLBACK
 
         # Макрос петли
