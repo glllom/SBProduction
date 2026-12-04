@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+    <head>
+        <meta charset="UTF-8">
+        <title>הדפסת מדבקת קצה</title>
+        <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f6f8;
+            color: #1f2937;
+        }
+
+        /* ================= ЭКРАН ОПЕРАТОРА ================= */
+        .kiosk-ui {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+
+        .kiosk-card {
+            width: 100%;
+            max-width: 420px;
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 28px;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+        }
+
+        .kiosk-title {
+            margin: 0 0 20px;
+            font-size: 22px;
+            text-align: center;
+        }
+
+        .field {
+            margin-bottom: 16px;
+        }
+
+        .field label {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .field input {
+            width: 100%;
+            padding: 14px 16px;
+            font-size: 22px;
+            border: 2px solid #cbd5e1;
+            border-radius: 8px;
+            outline: none;
+            direction: ltr;
+            text-align: center;
+        }
+
+        .field input:focus {
+            border-color: #2563eb;
+        }
+
+        .btn-print {
+            width: 100%;
+            padding: 14px;
+            font-size: 18px;
+            font-weight: 600;
+            color: #ffffff;
+            background: #2563eb;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .btn-print:disabled {
+            background: #94a3b8;
+            cursor: wait;
+        }
+
+        .status-box {
+            margin-top: 16px;
+            min-height: 24px;
+            font-size: 15px;
+            font-weight: 600;
+            text-align: center;
+        }
+
+        .status-ok {
+            color: #15803d;
+        }
+
+        .status-err {
+            color: #dc2626;
+        }
+
+        /* ================= СКРЫТАЯ НАКЛЕЙКА (10 × 5 см) ================= */
+        #print-area {
+            display: none;
+        }
+
+        @page {
+            size: 100mm 50mm;
+            margin: 0;
+        }
+
+        @media print {
+            body {
+                background: #ffffff;
+            }
+
+            .kiosk-ui {
+                display: none !important;
+            }
+
+            #print-area {
+                display: flex !important;
+                flex-direction: column;
+                justify-content: space-between;
+                width: 100mm;
+                height: 50mm;
+                padding: 3mm 4mm;
+                overflow: hidden;
+            }
+
+            .lbl-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: baseline;
+                gap: 4mm;
+            }
+
+            .lbl-order {
+                font-size: 22pt;
+                font-weight: 700;
+            }
+
+            .lbl-door {
+                font-size: 20pt;
+                font-weight: 700;
+                direction: ltr;
+            }
+
+            .lbl-client {
+                font-size: 15pt;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            .lbl-footer {
+                font-size: 12pt;
+            }
+
+            .lbl-paint {
+                font-weight: 700;
+                padding: 0.5mm 2mm;
+                border: 1.5pt solid #000000;
+            }
+        }
+        </style>
+    </head>
+    <body>
+        <div class="kiosk-ui">
+            <form id="kiosk-form" class="kiosk-card" autocomplete="off">
+                <h1 class="kiosk-title">מדבקת קצה לדלת</h1>
+                <div class="field">
+                    <label for="order_number">מספר הזמנה / סריקת QR</label>
+                    <input id="order_number" name="order_number" type="text" autofocus required>
+                </div>
+                <div class="field">
+                    <label for="item_mark">מספר דלת</label>
+                    <input id="item_mark" name="item_mark" type="text">
+                </div>
+                <button id="submit-btn" type="submit" class="btn-print">הדפס</button>
+                <div id="status-box" class="status-box"></div>
+            </form>
+        </div>
+        <!-- Шаблон наклейки 100mm × 50mm (на экране скрыт, рендерится только на принтер) -->
+        <div id="print-area">
+            <div class="lbl-row">
+                <span class="lbl-order" id="p-order"></span>
+                <span class="lbl-door" id="p-door"></span>
+            </div>
+            <div class="lbl-client" id="p-client"></div>
+            <div class="lbl-row lbl-footer">
+                <span id="p-family"></span>
+                <span id="p-paint" class="lbl-paint" style="display:none;">צבע</span>
+            </div>
+        </div>
+        <script>
+    const LOOKUP_URL = "{% url 'production:edge_label_lookup' %}";
+
+    const form = document.getElementById('kiosk-form');
+    const orderInput = document.getElementById('order_number');
+    const doorInput = document.getElementById('item_mark');
+    const submitBtn = document.getElementById('submit-btn');
+    const statusBox = document.getElementById('status-box');
+
+    let isBusy = false;
+
+    function setStatus(text, isError = false) {
+        statusBox.textContent = text;
+        statusBox.className = 'status-box ' + (isError ? 'status-err' : 'status-ok');
+    }
+
+    function resetForm() {
+        orderInput.value = '';
+        doorInput.value = '';
+        orderInput.focus();
+    }
+
+    function parseQrString(raw) {
+        // Формат сканера: "customer, 12345,3,..." -> { order: "12345", door: "3" }
+        if (!raw.includes(',')) return null;
+        const parts = raw.split(',').map(s => s.trim());
+        if (parts.length >= 3 && parts[1] && parts[2]) {
+            return {order: parts[1], door: parts[2]};
+        }
+        return null;
+    }
+
+    async function fetchAndPrint(orderNum, doorMark) {
+        if (isBusy) return;
+        isBusy = true;
+        submitBtn.disabled = true;
+        setStatus('');
+
+        try {
+            const url = `${LOOKUP_URL}?order_number=${encodeURIComponent(orderNum)}&item_mark=${encodeURIComponent(doorMark)}`;
+            const resp = await fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const data = await resp.json();
+
+            if (!resp.ok || !data.ok) {
+                setStatus(data.error || 'שגיאה בשליפת נתונים', true);
+                resetForm();
+                return;
+            }
+
+            document.getElementById('p-order').textContent = data.order_number;
+            document.getElementById('p-door').textContent = `${data.item_mark}/${data.total_items}`;
+            document.getElementById('p-client').textContent = data.client_name;
+            document.getElementById('p-family').textContent = data.product_family_name;
+            document.getElementById('p-paint').style.display = data.is_paint ? 'inline-block' : 'none';
+
+            window.print();
+            setStatus(`הודפס: הזמנה ${data.order_number}, דלת ${data.item_mark}/${data.total_items}`);
+            resetForm();
+        } catch (err) {
+            setStatus('שגיאת תקשורת עם השרת', true);
+            resetForm();
+        } finally {
+            isBusy = false;
+            submitBtn.disabled = false;
+        }
+    }
+
+    orderInput.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+
+        const raw = orderInput.value.trim();
+        if (!raw) return;
+
+        const parsed = parseQrString(raw);
+        if (parsed) {
+            orderInput.value = parsed.order;
+            doorInput.value = parsed.door;
+            fetchAndPrint(parsed.order, parsed.door);
+        } else {
+            doorInput.focus();
+            doorInput.select();
+        }
+    });
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const rawOrder = orderInput.value.trim();
+        const parsed = parseQrString(rawOrder);
+
+        if (parsed) {
+            fetchAndPrint(parsed.order, parsed.door);
+            return;
+        }
+
+        const doorMark = doorInput.value.trim();
+        if (!rawOrder) {
+            orderInput.focus();
+            return;
+        }
+        if (!doorMark) {
+            doorInput.focus();
+            return;
+        }
+        fetchAndPrint(rawOrder, doorMark);
+    });
+
+    // Возвращаем фокус в поле заказа после закрытия/завершения печати
+    window.addEventListener('afterprint', () => orderInput.focus());
+        </script>
+    </body>
+</html>
