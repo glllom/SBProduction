@@ -59,8 +59,27 @@ class WarehouseStationReport(BaseStationReport):
     requires_spec = False
 
     def get_extra_context(self, ctx: ReportContext) -> Dict[str, Any]:
-        sections, _ = WarehousePackingSlipService.get_grouped_items_for_ui(ctx.order)
+        slip_id = getattr(ctx, 'slip_id', None)
+        slip = WarehousePackingSlipService.get_or_create_active_slip(ctx.order, slip_id=slip_id)
+        sections, _ = WarehousePackingSlipService.get_grouped_items_for_slip(slip)
+
+        total_active_groups = WarehousePackingSlipService.get_active_groups_qs(ctx.order).count()
+        slip_groups = list(slip.groups.prefetch_related('items').order_by('batch_number', 'id'))
+        is_partial = len(slip_groups) < total_active_groups
+
+        slip_marks = []
+        for g in slip_groups:
+            for it in g.items.all():
+                if it.mark:
+                    slip_marks.append(str(it.mark))
+        slip_marks.sort(key=lambda m: (int(m) if m.isdigit() else 999999, m))
+
         return {
+            'slip': slip,
             'sections': sections,
+            'warehouse_notes': slip.notes,
+            'is_partial': is_partial,
+            'slip_groups': slip_groups,
+            'slip_marks_str': ', '.join(slip_marks),
             'hardware_summary': build_warehouse_hardware_summary(ctx.station_items),
         }

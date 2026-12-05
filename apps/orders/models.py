@@ -1,6 +1,7 @@
 import math
 from datetime import date
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
@@ -886,11 +887,21 @@ class OrderWarehouseItem(models.Model):
 
     order = models.ForeignKey('orders.Order', on_delete=models.CASCADE, related_name='warehouse_items',
                               verbose_name='הזמנה')
+
     category = models.CharField(max_length=20, choices=Category.choices, default=Category.OTHER, verbose_name='קטגוריה')
     common_name = models.CharField(max_length=255, blank=True, default='', db_index=True,
                                    verbose_name='שם קבוצה (לזיהוי גוונים)')
     hardware = models.ForeignKey('catalog.Hardware', on_delete=models.SET_NULL, null=True, blank=True,
                                  verbose_name='פריט קטלוג')
+    slip = models.ForeignKey(
+        'OrderWarehouseSlip',
+        on_delete=models.CASCADE,
+        related_name='items',
+        null=True,
+        blank=True,
+        verbose_name='תעודת ליקוט',
+    )
+
     name = models.CharField(max_length=255, verbose_name='שם פריט')
     sku = models.CharField(max_length=100, blank=True, default='', verbose_name='מק"ט')
     color_name = models.CharField(max_length=100, blank=True, default='', verbose_name='גוון')
@@ -911,3 +922,53 @@ class OrderWarehouseItem(models.Model):
     @property
     def qty_display(self):
         return int(self.quantity) if self.quantity == int(self.quantity) else self.quantity
+
+
+class OrderWarehouseSlip(models.Model):
+    class State(models.TextChoices):
+        DRAFT = 'DRAFT', 'טיוטה'
+        LOCKED = 'LOCKED', 'נעול'
+
+    order = models.ForeignKey(
+        'Order',
+        on_delete=models.CASCADE,
+        related_name='warehouse_slips',
+        verbose_name='הזמנה',
+    )
+    number = models.PositiveSmallIntegerField(default=1, verbose_name='מספר תעודה')
+    state = models.CharField(
+        max_length=16,
+        choices=State.choices,
+        default=State.DRAFT,
+        db_index=True,
+        verbose_name='סטטוס',
+    )
+    version = models.PositiveSmallIntegerField(default=1, verbose_name='גרסה')
+    groups = models.ManyToManyField(
+        'OrderItemsGroup',
+        blank=True,
+        related_name='warehouse_slips',
+        verbose_name='קבוצות בתעודה',
+    )
+    notes = models.TextField(blank=True, default='', verbose_name='הערות למחסן')
+    locked_at = models.DateTimeField(null=True, blank=True, verbose_name='זמן נעילה')
+    locked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='locked_warehouse_slips',
+        verbose_name='ננעל ע"י',
+    )
+    print_count = models.PositiveIntegerField(default=0, verbose_name='מספר הדפסות')
+    last_printed_at = models.DateTimeField(null=True, blank=True, verbose_name='הודפס לאחרונה')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='זמן יצירה')
+
+    class Meta:
+        ordering = ['number', 'id']
+        unique_together = ('order', 'number')
+        verbose_name = 'תעודת ליקוט מחסן'
+        verbose_name_plural = 'תעודות ליקוט מחסן'
+
+    def __str__(self):
+        return f"הזמנה {self.order.order_number} — תעודה #{self.number}"

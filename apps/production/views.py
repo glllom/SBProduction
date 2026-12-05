@@ -903,67 +903,97 @@ def bartender_confirm_print(request):
 @login_required
 def order_warehouse_setup(request, pk):
     """
-    Управление накладной склада:
-    - Состояние 0 -> 1: автоподбор из заказа при открытии.
-    - Состояние 1: редактирование, сохранение черновика, пересчёт, или 'Утвердить и распечатать' (-> состояние 2).
-    - Состояние 2: заблокировано; разблокировка доступна только администратору с повышением версии.
+    Управление накладными склада (OrderWarehouseSlip):
+    - Автоматически открывает текущий черновик или создаёт новый по оставшимся незаблокированным группам.
+    - Поддерживает фильтрацию по группам (apply_groups), блокировку конкретной накладной и создание новой на остаток.
     """
+    from apps.orders.models import OrderWarehouseSlip
     from .warehouse_service import WarehousePackingSlipService
 
     order = get_object_or_404(Order, pk=pk)
-
     is_admin = bool(
         request.user.is_superuser
         or getattr(request.user, 'is_admin_user', False)
         or getattr(request.user, 'role', None) == 'ADMIN'
     )
-    is_locked = (order.warehouse_state == Order.WarehouseState.LOCKED)
+
+    slip_param = request.POST.get('slip_id') or request.GET.get('slip')
+    slip_id = int(slip_param) if slip_param and str(slip_param).isdigit() else None
+    slip = WarehousePackingSlipService.get_or_create_active_slip(order, slip_id=slip_id)
+    is_locked = (slip.state == OrderWarehouseSlip.State.LOCKED)
+    slip_url = f"{reverse('production:order-warehouse-setup', kwargs={'pk': pk})}?slip={slip.id}"
 
     if request.method == 'POST':
         action = request.POST.get('action', 'save_draft')
 
+        # 1. Создание новой накладной на оставшиеся незаблокированные группы
+        if action == 'create_remaining':
+            new_slip = WarehousePackingSlipService.get_or_create_active_slip(order, slip_id=None)
+            return redirect(f"{reverse('production:order-warehouse-setup', kwargs={'pk': pk})}?slip={new_slip.id}")
+
+        # 2. Разблокировка конкретной накладной (только админ)
         if action == 'unlock':
             if not is_admin:
                 messages.error(request, 'רק מנהל מערכת רשאי לבטל נעילה של תעודת ליקוט.')
-                return redirect('production:order-warehouse-setup', pk=pk)
+                return redirect(slip_url)
 
-            old_ver = order.warehouse_version
-            order.warehouse_state = Order.WarehouseState.DRAFT
-            order.warehouse_version = old_ver + 1
-            order.warehouse_locked_at = None
-            order.warehouse_locked_by = None
-            order.save(update_fields=[
-                'warehouse_state', 'warehouse_version', 'warehouse_locked_at', 'warehouse_locked_by'
-            ])
+            old_ver = slip.version
+            slip.state = OrderWarehouseSlip.State.DRAFT
+            slip.version = old_ver + 1
+            slip.locked_at = None
+            slip.locked_by = None
+            slip.save(update_fields=['state', 'version', 'locked_at', 'locked_by'])
+            WarehousePackingSlipService.sync_order_warehouse_state(order)
 
             OrderChangeLog.objects.create(
                 order=order,
                 user=request.user,
-                field_name='warehouse_state',
+                field_name=f'warehouse_slip_{slip.number}',
                 old_value=f'LOCKED (גרסה {old_ver})',
-                new_value=f'UNLOCKED -> גרסה {order.warehouse_version}',
+                new_value=f'UNLOCKED -> גרסה {slip.version}',
             )
-            messages.warning(request, f'הנעילה בוטלה. נפתחה גרסה {order.warehouse_version} לעריכה.')
-            return redirect('production:order-warehouse-setup', pk=pk)
+            messages.warning(request, f'תעודה #{slip.number} נפתחה לעריכה (גרסה {slip.version}).')
+            return redirect(slip_url)
 
         if is_locked:
             messages.error(request, 'התעודה נעולה לעריכה.')
-            return redirect('production:order-warehouse-setup', pk=pk)
+            return redirect(slip_url)
 
+        # 3. Применение фильтра групп из модального окна
+        if action == 'apply_groups':
+            raw_ids = request.POST.getlist('selected_groups')
+            requested_ids = [int(x) for x in raw_ids if str(x).isdigit()]
+            locked_ids = WarehousePackingSlipService.get_locked_group_ids(order, exclude_slip_id=slip.id)
+            valid_active_ids = set(WarehousePackingSlipService.get_active_groups_qs(order).values_list('id', flat=True))
+            clean_ids = [gid for gid in requested_ids if gid in valid_active_ids and gid not in locked_ids]
+
+            if not clean_ids:
+                messages.error(request, 'יש לבחור לפחות קבוצה אחת פתוחה.')
+                return redirect(slip_url)
+
+            slip.notes = request.POST.get('warehouse_notes', slip.notes).strip()
+            slip.save(update_fields=['notes'])
+            slip.groups.set(clean_ids)
+            WarehousePackingSlipService.recalculate_slip(slip)
+            messages.info(request, f'התעודה עודכנה עבור {len(clean_ids)} קבוצות נבחרות.')
+            return redirect(slip_url)
+
+        # 4. Пересчёт текущей накладной по её выбранным группам
         if action == 'recalculate':
-            order.warehouse_notes = request.POST.get('warehouse_notes', '').strip()
-            order.save(update_fields=['warehouse_notes'])
-            WarehousePackingSlipService.recalculate(order)
-            messages.info(request, 'הרשימה חושבה מחדש מתוך ההזמנה.')
-            return redirect('production:order-warehouse-setup', pk=pk)
+            slip.notes = request.POST.get('warehouse_notes', '').strip()
+            slip.save(update_fields=['notes'])
+            WarehousePackingSlipService.recalculate_slip(slip)
+            messages.info(request, 'הרשימה חושבה מחדש מתוך הקבוצות הנבחרות.')
+            return redirect(slip_url)
 
+        # 5. Сохранение черновика или утверждение + печать
         with transaction.atomic():
-            order.warehouse_notes = request.POST.get('warehouse_notes', '').strip()
-            order.save(update_fields=['warehouse_notes'])
+            slip.notes = request.POST.get('warehouse_notes', '').strip()
+            slip.save(update_fields=['notes'])
 
             validation_errors = []
 
-            for item in order.warehouse_items.all():
+            for item in slip.items.all():
                 if request.POST.get(f'delete_{item.id}') == '1':
                     item.delete()
                     continue
@@ -1008,6 +1038,7 @@ def order_warehouse_setup(request, pk):
 
                 OrderWarehouseItem.objects.create(
                     order=order,
+                    slip=slip,
                     category=new_cat,
                     name=new_name,
                     sku=new_sku,
@@ -1019,37 +1050,79 @@ def order_warehouse_setup(request, pk):
             if validation_errors:
                 for err in validation_errors:
                     messages.error(request, err)
-                return redirect('production:order-warehouse-setup', pk=pk)
+                return redirect(slip_url)
 
             if action == 'approve_and_print':
-                order.warehouse_state = Order.WarehouseState.LOCKED
-                order.warehouse_locked_at = timezone.now()
-                order.warehouse_locked_by = request.user
-                order.save(update_fields=['warehouse_state', 'warehouse_locked_at', 'warehouse_locked_by'])
+                now = timezone.now()
+                slip.state = OrderWarehouseSlip.State.LOCKED
+                slip.locked_at = now
+                slip.locked_by = request.user
+                slip.print_count += 1
+                slip.last_printed_at = now
+                slip.save(update_fields=['state', 'locked_at', 'locked_by', 'print_count', 'last_printed_at'])
+                WarehousePackingSlipService.sync_order_warehouse_state(order)
 
                 OrderChangeLog.objects.create(
                     order=order,
                     user=request.user,
-                    field_name='warehouse_state',
+                    field_name=f'warehouse_slip_{slip.number}',
                     old_value='DRAFT',
-                    new_value=f'APPROVED & LOCKED (גרסה {order.warehouse_version})',
+                    new_value=f'APPROVED & LOCKED (גרסה {slip.version})',
                 )
 
         if action == 'approve_and_print':
-            return redirect(f"{reverse('production:station-report', kwargs={'pk': pk})}?station=WAREHOUSE")
+            return redirect(
+                f"{reverse('production:station-report', kwargs={'pk': pk})}?station=WAREHOUSE&slip={slip.id}")
 
         messages.success(request, 'הטיוטה נשמרה בהצלחה.')
-        return redirect('production:order-warehouse-setup', pk=pk)
+        return redirect(slip_url)
 
-    sections, available_colors = WarehousePackingSlipService.get_grouped_items_for_ui(order)
+    # --- Подготовка контекста для UI ---
+    sections, available_colors = WarehousePackingSlipService.get_grouped_items_for_slip(slip)
+    all_slips = list(order.warehouse_slips.all().order_by('number'))
+    active_groups = list(WarehousePackingSlipService.get_active_groups_qs(order))
+    locked_group_slip_map = WarehousePackingSlipService.get_locked_group_slip_map(order, exclude_slip_id=slip.id)
+    selected_group_ids = set(slip.groups.values_list('id', flat=True))
+
+    group_rows = []
+    remaining_unlocked_count = 0
+    for g in active_groups:
+        items_list = [it for it in g.items.all() if it.state != OrderItem.ItemState.CANCELED]
+        marks = sorted(
+            [str(it.mark) for it in items_list if it.mark],
+            key=lambda m: (int(m) if m.isdigit() else 999999, m),
+        )
+        locked_in_num = locked_group_slip_map.get(g.id)
+        is_in_this_slip = g.id in selected_group_ids
+        if not locked_in_num and not (is_locked and is_in_this_slip):
+            remaining_unlocked_count += 1
+
+        group_rows.append({
+            'group': g,
+            'product_label': str(g.product) if g.product else f"קבוצה #{g.id}",
+            'items_count': len(items_list),
+            'marks_str': ', '.join(marks) if marks else '—',
+            'batch_number': g.batch_number,
+            'locked_in_slip_number': locked_in_num,
+            'is_selected': is_in_this_slip,
+        })
+
+    has_draft_slip = any(s.state == OrderWarehouseSlip.State.DRAFT for s in all_slips)
 
     return render(request, 'production/order_warehouse_setup.html', {
         'order': order,
+        'slip': slip,
+        'all_slips': all_slips,
         'sections': sections,
         'available_colors': available_colors,
         'is_locked': is_locked,
         'is_admin': is_admin,
         'categories': OrderWarehouseItem.Category.choices,
+        'group_rows': group_rows,
+        'selected_groups_count': len(selected_group_ids),
+        'total_groups_count': len(active_groups),
+        'remaining_unlocked_count': remaining_unlocked_count,
+        'has_draft_slip': has_draft_slip,
     })
 
 
@@ -1333,8 +1406,9 @@ def _resolve_stage_label(order) -> str:
 def station_report(request, pk):
     """
     Единая точка входа для всех печатных HTML-отчётов станций.
-    Поддерживает индивидуальный отчёт (?station=<CODE>) и сводный Master Print (?station=ALL).
-    Логика подготовки данных и выбор шаблона делегируются зарегистрированному ReportRegistry.
+    И одиночный отчёт (?station=<CODE>), и Master Print (?station=ALL) рендерятся через
+    единый шаблон master_report.html (DRY/KISS). Накладная склада (?station=WAREHOUSE)
+    всегда остаётся автономной и не включается в Master Print.
     """
     from apps.production.reports import ReportRegistry
 
@@ -1343,24 +1417,26 @@ def station_report(request, pk):
     requested_batches = request.GET.getlist('batch')
     stage_label = _resolve_stage_label(order)
     service = ProductionDataService(order)
+    svg_patterns = get_all_svg_patterns()
 
-    # 1. Master Print Mode (все активные станции заказа в одном документе)
+    # 1. Master Print Mode (все релевантные печатные станции заказа в одном документе)
     if station_code.upper() in ('ALL', 'IN_PRODUCTION', 'FULL', 'FULL_PRODUCTION'):
-        stations = order.get_production_stations()
-        if not stations:
-            stations = list(
-                ProductionStation.objects.exclude(
-                    specification_type=ProductionStation.SpecType.NONE
-                ).filter(active=True)
-            )
-
+        stations = _get_master_printable_stations(order, requested_batches)
+        spec_cache = {}
         sections = []
+
         for station in stations:
+            handler = ReportRegistry.resolve_for_station(station=station, station_code=station.code)
+            if not handler.include_in_master or handler.code == 'warehouse':
+                continue
+
             phase = 'phase1' if station.is_phase1 else 'phase2'
             try:
                 val_res = OrderValidationService.validate_for_report(order, station=station)
                 val_res.raise_if_invalid()
-                spec_obj, _ = TechnicalSpecService.get_or_build_spec(order, phase=phase)
+                if phase not in spec_cache:
+                    spec_cache[phase], _ = TechnicalSpecService.get_or_build_spec(order, phase=phase)
+                spec_obj = spec_cache[phase]
             except Exception as e:
                 errors = getattr(e, 'errors', [str(e)])
                 return render(request, 'production/report_validation_error.html', {
@@ -1376,13 +1452,13 @@ def station_report(request, pk):
                 order, station, station.code, spec_obj, service, requested_batches, stage_label, is_master=True
             )
             if ctx.station_items or not order.groups.exists():
-                handler = ReportRegistry.resolve_for_station(station=station, station_code=station.code)
                 sections.append(handler.build_master_section(ctx))
 
         return render(request, 'production/reports/master_report.html', {
             'order': order,
             'sections': sections,
             'stage_label': stage_label,
+            'svg_patterns': svg_patterns,
             'now': timezone.now(),
         })
 
@@ -1417,6 +1493,24 @@ def station_report(request, pk):
     ctx = _build_station_report_context(
         order, station, station_code, spec_obj, service, requested_batches, stage_label, is_master=False
     )
+
+    slip_param = request.GET.get('slip')
+    ctx.slip_id = int(slip_param) if slip_param and str(slip_param).isdigit() else None
+
+    is_warehouse = (
+            station_code.upper() == 'WAREHOUSE'
+            or (station is not None and (station.code or '').upper() == 'WAREHOUSE')
+            or handler.code == 'warehouse'
+    )
+    if handler.use_master_wrapper and not is_warehouse:
+        return render(request, 'production/reports/master_report.html', {
+            'order': order,
+            'sections': [handler.build_master_section(ctx)],
+            'stage_label': stage_label,
+            'svg_patterns': svg_patterns,
+            'now': timezone.now(),
+        })
+
     return render(request, handler.resolve_template_name(ctx), handler.build_context(ctx))
 
 

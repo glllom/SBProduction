@@ -59,17 +59,16 @@
         <div>
             <div class="d-flex align-items-center gap-2 mb-1">
                 <h3 class="fw-bold m-0">תעודת ליקוט מחסן</h3>
-                {% if not order.warehouse_locked_at %}
+                {% if not slip.locked_at %}
                     <span class="wh-draft-badge">טיוטה — טרם אושר</span>
                 {% endif %}
             </div>
             <div class="fs-5">לקוח: <strong>{{ order.customer }}</strong></div>
             <div class="small text-muted mt-1">
-                {% if order.warehouse_locked_at %}
-                    אושר בתאריך: <strong>{{ order.warehouse_locked_at|date:"d/m/Y" }}</strong>
-                    {% if order.warehouse_locked_by %}
-                        | ע"י:
-                        <strong>{{ order.warehouse_locked_by.get_full_name|default:order.warehouse_locked_by.username }}</strong>
+                {% if slip.locked_at %}
+                    אושר בתאריך: <strong>{{ slip.locked_at|date:"d/m/y" }}</strong>
+                    {% if slip.locked_by %}
+                        | ע"י: <strong>{{ slip.locked_by.get_full_name|default:slip.locked_by.username }}</strong>
                     {% endif %}
                 {% else %}
                     תאריך הפקה: <strong>{% now "d/m/Y" %}</strong>
@@ -80,6 +79,12 @@
             <div class="border border-2 border-dark px-3 py-1 bg-light text-center">
                 <div class="small text-muted">מספר הזמנה</div>
                 <div class="fs-2 fw-bold lh-1">{{ order.order_number }}</div>
+                {% if is_partial %}
+                    <div class="small fw-semibold text-danger mt-1">
+                        תעודה חלקית #{{ slip.number }}
+                        (דלתות: {{ slip_marks_str }})
+                    </div>
+                {% endif %}
             </div>
             {% if order_qr %}
                 <img src="data:image/svg+xml;base64,{{ order_qr }}"
@@ -90,10 +95,10 @@
         </div>
     </div>
     <!-- Общие примечания к накладной -->
-    {% if order.warehouse_notes %}
+    {% if warehouse_notes %}
         <div class="border border-2 border-dark p-2 mb-3 bg-light">
             <div class="fw-bold text-decoration-underline mb-1">הערות לליקוט:</div>
-            <div class="fs-6" style="white-space: pre-line;">{{ order.warehouse_notes }}</div>
+            <div class="fs-6" style="white-space: pre-line;">{{ warehouse_notes|default:order.warehouse_notes }}</div>
         </div>
     {% endif %}
     <!-- Таблица комплектующих -->
