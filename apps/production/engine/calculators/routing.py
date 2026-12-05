@@ -58,12 +58,19 @@ def calculate_routing(state: ItemRuntimeState, cache: OrderReferenceCache) -> No
             'height': spec.height,
         }]
 
-    fits_essepigi_dims = all(
+    has_trapezoid_width = any(
+        p.get('width_bottom') is not None
+        and round(float(p.get('width_bottom') or 0), 2) != round(float(p.get('width') or 0), 2)
+        for p in panels_to_check
+    )
+
+    fits_essepigi_dims = (not has_trapezoid_width) and all(
         (limits.essepigi_min_w <= max(float(p.get('width') or 0),
                                       float(p.get('width_bottom') or 0)) <= limits.essepigi_max_w)
         and (limits.essepigi_min_h <= float(p.get('height') or 0) <= limits.essepigi_max_h)
         for p in panels_to_check
     )
+
     forced_alt_finishing = bool(forced_station_ids)
 
     # 4. Итоговый список станций и целевых станков ЧПУ по типу наклейки (0, 1, 2)

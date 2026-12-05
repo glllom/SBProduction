@@ -1,10 +1,16 @@
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 
-from django.db import transaction
+from django.db import models, transaction
 
 from apps.catalog.models import Hardware
-from apps.orders.models import Order, OrderItemsGroup, OrderItem, OrderWarehouseItem
+from apps.orders.models import (
+    Order,
+    OrderItem,
+    OrderItemsGroup,
+    OrderWarehouseItem,
+    OrderWarehouseSlip,
+)
 from apps.production.engine import OrderSpecEngine
 
 
@@ -17,52 +23,139 @@ class WarehousePackingSlipService:
     ]
     PERIMETER_RESERVE_RATIO = 0.02
 
+    # ------------------------------------------------------------------
+    # Управление выпусками накладных (OrderWarehouseSlip)
+    # ------------------------------------------------------------------
+
     @classmethod
-    def ensure_initialized(cls, order: Order):
-        if order.warehouse_state != Order.WarehouseState.UNINITIALIZED:
-            return
-        with transaction.atomic():
-            locked_order = Order.objects.select_for_update().get(pk=order.pk)
-            if locked_order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
-                cls.recalculate(locked_order)
-                order.warehouse_state = locked_order.warehouse_state
+    def get_active_groups_qs(cls, order: Order):
+        """Все активные (не отменённые) группы заказа."""
+        return (
+            order.groups.exclude(production_state=OrderItemsGroup.ProductionState.CANCELED)
+            .select_related('product', 'product__product_family')
+            .prefetch_related('items')
+            .order_by('batch_number', 'id')
+        )
 
-    @staticmethod
-    def _fmt_num(val: float) -> str:
-        rounded = round(float(val), 2)
-        return f"{rounded:g}"
+    @classmethod
+    def get_locked_group_ids(cls, order: Order, exclude_slip_id: int | None = None) -> set[int]:
+        """ID групп, уже заблокированных в утверждённых накладных этого заказа."""
+        qs = order.warehouse_slips.filter(state=OrderWarehouseSlip.State.LOCKED)
+        if exclude_slip_id:
+            qs = qs.exclude(pk=exclude_slip_id)
+        return set(qs.values_list('groups__id', flat=True).exclude(groups__id__isnull=True))
 
-    @staticmethod
-    def _get_effective_specs_by_item_id(order: Order, rich_items: list) -> dict:
-        """
-        Холостой прогон OrderSpecPipeline для получения эффективного BOM,
-        высот петель и чистых размеров полотен без сохранения снимков в БД.
-        """
-        if not rich_items:
-            return {}
-        try:
-            engine = OrderSpecEngine()
-            spec_obj = engine.execute(order, items=rich_items, phase='phase2', save_labels=False)
-            result = {}
-            for b_items in spec_obj.batches.values():
-                for sp in b_items:
-                    result[sp.item_id] = sp
-            return result
-        except Exception:
-            return {}
+    @classmethod
+    def get_locked_group_slip_map(cls, order: Order, exclude_slip_id: int | None = None) -> dict[int, int]:
+        """Словарь {group_id: slip.number} для отображения в модалке, в какой накладной закрыта группа."""
+        qs = order.warehouse_slips.filter(state=OrderWarehouseSlip.State.LOCKED).prefetch_related('groups')
+        if exclude_slip_id:
+            qs = qs.exclude(pk=exclude_slip_id)
+        mapping = {}
+        for s in qs:
+            for g in s.groups.all():
+                mapping[g.id] = s.number
+        return mapping
+
+    @classmethod
+    def sync_order_warehouse_state(cls, order: Order) -> None:
+        """Синхронизирует агрегированный статус order.warehouse_state по состоянию накладных."""
+        active_ids = set(cls.get_active_groups_qs(order).values_list('id', flat=True))
+        slips = list(order.warehouse_slips.all())
+
+        if not slips:
+            new_state = Order.WarehouseState.UNINITIALIZED
+        else:
+            locked_ids = cls.get_locked_group_ids(order)
+            all_locked = bool(active_ids) and active_ids.issubset(locked_ids)
+            has_draft = any(s.state == OrderWarehouseSlip.State.DRAFT for s in slips)
+            new_state = (
+                Order.WarehouseState.LOCKED
+                if (all_locked and not has_draft)
+                else Order.WarehouseState.DRAFT
+            )
+
+        if order.warehouse_state != new_state:
+            order.warehouse_state = new_state
+            order.save(update_fields=['warehouse_state'])
 
     @classmethod
     @transaction.atomic
-    def recalculate(cls, order: Order):
+    def get_or_create_active_slip(cls, order: Order, slip_id: int | None = None) -> OrderWarehouseSlip:
+        """
+        Возвращает запрошенную накладную (slip_id), либо текущий черновик,
+        либо автоматически создаёт новый черновик по оставшимся незаблокированным группам.
+        Если все группы уже закрыты — возвращает последнюю заблокированную накладную.
+        """
+        if slip_id:
+            slip = order.warehouse_slips.filter(pk=slip_id).first()
+            if slip:
+                return slip
+
+        draft = order.warehouse_slips.filter(state=OrderWarehouseSlip.State.DRAFT).order_by('-number').first()
+        if draft:
+            return draft
+
+        active_groups = list(cls.get_active_groups_qs(order))
+        locked_ids = cls.get_locked_group_ids(order)
+        remaining_groups = [g for g in active_groups if g.id not in locked_ids]
+
+        if remaining_groups or not order.warehouse_slips.exists():
+            return cls.create_draft_slip(order, group_ids=[g.id for g in remaining_groups])
+
+        return order.warehouse_slips.order_by('-number').first()
+
+    @classmethod
+    @transaction.atomic
+    def create_draft_slip(cls, order: Order, group_ids: list[int] | None = None) -> OrderWarehouseSlip:
+        """Создаёт новый черновик накладной на выбранные (незаблокированные) группы и рассчитывает его."""
         locked_order = Order.objects.select_for_update().get(pk=order.pk)
-        if locked_order.warehouse_state == Order.WarehouseState.LOCKED:
+        last_num = locked_order.warehouse_slips.aggregate(m=models.Max('number'))['m'] or 0
+        locked_ids = cls.get_locked_group_ids(locked_order)
+
+        if group_ids is None:
+            selected_ids = [
+                g.id for g in cls.get_active_groups_qs(locked_order)
+                if g.id not in locked_ids
+            ]
+        else:
+            selected_ids = [gid for gid in group_ids if gid not in locked_ids]
+
+        slip = OrderWarehouseSlip.objects.create(
+            order=locked_order,
+            number=last_num + 1,
+            state=OrderWarehouseSlip.State.DRAFT,
+        )
+        if selected_ids:
+            slip.groups.set(selected_ids)
+
+        cls.recalculate_slip(slip)
+        cls.sync_order_warehouse_state(locked_order)
+        return slip
+
+    # ------------------------------------------------------------------
+    # Расчёт комплектующих накладной
+    # ------------------------------------------------------------------
+
+    @classmethod
+    @transaction.atomic
+    def recalculate_slip(cls, slip: OrderWarehouseSlip) -> None:
+        """Пересчитывает строки OrderWarehouseItem строго для групп, привязанных к slip."""
+        locked_slip = OrderWarehouseSlip.objects.select_for_update().select_related('order').get(pk=slip.pk)
+        if locked_slip.state == OrderWarehouseSlip.State.LOCKED:
             raise ValueError("התעודה נעולה — לא ניתן לחשב מחדש.")
 
-        locked_order.warehouse_items.all().delete()
+        order = locked_slip.order
+        locked_slip.items.all().delete()
 
-        # Берём все активные позиции заказа (включая WAITING при раздельном монтаже, исключая только CANCELED)
+        selected_group_ids = list(locked_slip.groups.values_list('id', flat=True))
+        if not selected_group_ids:
+            cls.sync_order_warehouse_state(order)
+            return
+
+        # Берём активные позиции выбранных групп (включая WAITING при раздельном монтаже, исключая CANCELED)
         rich_items = list(
-            OrderItem.objects.filter(group__order_id=order.id)
+            OrderItem.objects.filter(group__order_id=order.id, group_id__in=selected_group_ids)
             .exclude(group__production_state=OrderItemsGroup.ProductionState.CANCELED)
             .exclude(state=OrderItem.ItemState.CANCELED)
             .select_related(
@@ -148,6 +241,7 @@ class WarehousePackingSlipService:
                 return
             if not getattr(hw, 'is_warehouse_item', True):
                 return
+
             # Фильтрация по применимости к типу, семейству и модели двери
             if group and group.product:
                 prod = group.product
@@ -237,7 +331,6 @@ class WarehousePackingSlipService:
                 dims_to_check = panel_dims if panel_dims else [{'width': item.width, 'height': item.height}]
 
                 # Проверяем наличие фальца (из spec.edge_shape или напрямую из PerimeterRoutingFile)
-                item_sp = effective_specs.get(item.id)
                 if item_sp is not None:
                     has_rebate = bool(getattr(item_sp, 'edge_shape', False))
                 else:
@@ -248,8 +341,11 @@ class WarehousePackingSlipService:
 
                 if size_pool:
                     for idx_dim, dim in enumerate(dims_to_check):
-                        raw_target = dim.get('width') if rule == Hardware.RuleTag.MATCH_LEAF_WIDTH else dim.get(
-                            'height')
+                        raw_target = (
+                            dim.get('width')
+                            if rule == Hardware.RuleTag.MATCH_LEAF_WIDTH
+                            else dim.get('height')
+                        )
                         if raw_target is None:
                             continue
 
@@ -262,10 +358,8 @@ class WarehousePackingSlipService:
                                 rebate_deduction = 2.0 if has_rebate else 0.0
 
                             cut_dim = round(target_dim - rebate_deduction - 0.2, 2)
-                            dim_label = 'מידת חיתוך'
                         else:
                             cut_dim = round(target_dim, 2)
-                            dim_label = 'גובה כנף'
 
                         suitable = [(sz, h) for sz, h in size_pool if sz >= cut_dim]
                         is_oversize = not bool(suitable)
@@ -274,7 +368,7 @@ class WarehousePackingSlipService:
                         same_size_items = [h for sz, h in size_pool if sz == chosen_size]
                         has_color_choices = len({h.color_id for h in same_size_items if h.color_id}) > 1
 
-                        # Группируем по категории и размеру заготовки (без cut_dim в ключе!)
+                        # Группируем по категории и размеру заготовки (без cut_dim в ключе)
                         key = (category, f"sized_{c_name}_{chosen_size}")
                         entry = aggregated[key]
                         entry['category'] = category
@@ -282,7 +376,6 @@ class WarehousePackingSlipService:
                         entry['qty'] += qty
 
                         dim_entry = f"{'חריג! ' if is_oversize else ''}{cls._fmt_num(cut_dim)}"
-                        # Добавляем размер пиления с учётом количества (если qty > 1)
                         for _ in range(int(round(qty))):
                             entry['cut_dims'].append((cut_dim, dim_entry))
 
@@ -300,8 +393,7 @@ class WarehousePackingSlipService:
                     return
 
             # 3. Расчёт погонажа уплотнителя по периметру (в метрах)
-            if rule in (Hardware.RuleTag.PERIMETER_METERS,
-                        Hardware.RuleTag.HEIGHT_METERS) and item is not None:
+            if rule in (Hardware.RuleTag.PERIMETER_METERS, Hardware.RuleTag.HEIGHT_METERS) and item is not None:
                 if rule == Hardware.RuleTag.HEIGHT_METERS and not is_double_door:
                     return
 
@@ -331,8 +423,10 @@ class WarehousePackingSlipService:
 
             # 4. Стандартная позиция
             has_color_choices = bool(c_name and len(color_variants_map.get((c_name, None, mode_key), [])) > 1)
-            slot_key = f"{c_name}_{mode_key}" if (has_color_choices and mode_key) else (
-                c_name if has_color_choices else f"hw_{hw.id}"
+            slot_key = (
+                f"{c_name}_{mode_key}"
+                if (has_color_choices and mode_key)
+                else (c_name if has_color_choices else f"hw_{hw.id}")
             )
             key = (category, slot_key)
 
@@ -349,7 +443,7 @@ class WarehousePackingSlipService:
             for comp in hw.components.filter(active=True):
                 process_hardware(comp, category, qty, group, item, panel_dims, visited.copy())
 
-        # Проход по каждой двери с использованием рассчитанного OrderSpec
+        # Проход по каждой двери выбранных групп с использованием рассчитанного OrderSpec
         for item in rich_items:
             group = item.group
             sp = effective_specs.get(item.id)
@@ -394,7 +488,7 @@ class WarehousePackingSlipService:
             if eff_cyl_hw:
                 process_hardware(eff_cyl_hw, OrderWarehouseItem.Category.LOCKS, 1, group, item, panel_dims)
 
-            # 3. Эффективные петли (на одном уровне с блоком 2, НЕ внутри if eff_cyl_hw!)
+            # 3. Эффективные петли
             if eff_hinge_hw:
                 if sp and sp.hinge_heights:
                     hinges_per_door = len([h for h in sp.hinge_heights if h is not None]) or 3
@@ -410,8 +504,12 @@ class WarehousePackingSlipService:
                     hinges_per_door *= 2
 
                 process_hardware(
-                    eff_hinge_hw, OrderWarehouseItem.Category.HINGES,
-                    hinges_per_door, group, item, panel_dims,
+                    eff_hinge_hw,
+                    OrderWarehouseItem.Category.HINGES,
+                    hinges_per_door,
+                    group,
+                    item,
+                    panel_dims,
                 )
 
             # 4. Доп. аксессуары и уплотнители из BOM
@@ -461,7 +559,6 @@ class WarehousePackingSlipService:
                 if not comment_str:
                     comment_str = ''
             elif data['is_half_meter']:
-                # 2.4 * 2 = 4.8 -> math.ceil(4.8) = 5 -> 5 / 2.0 = 2.5
                 final_qty = math.ceil(final_qty * 2.0) / 2.0
                 if float(final_qty).is_integer():
                     final_qty = int(final_qty)
@@ -469,11 +566,8 @@ class WarehousePackingSlipService:
                     comment_str = ''
 
             if data['cut_dims']:
-                from collections import Counter
-
                 total_cuts = len(data['cut_dims'])
                 counts = Counter(data['cut_dims'])
-                # Сортируем уникальные пары (числовой_размер, текстовая_метка) от меньшего к большему
                 formatted_parts = []
                 for (_, label), cnt in sorted(counts.items(), key=lambda x: x[0][0]):
                     if cnt > 1:
@@ -486,6 +580,7 @@ class WarehousePackingSlipService:
 
             items_to_create.append(OrderWarehouseItem(
                 order=order,
+                slip=locked_slip,
                 category=data['category'],
                 common_name=data['common_name'],
                 hardware=hw_obj,
@@ -499,46 +594,20 @@ class WarehousePackingSlipService:
             ))
 
         OrderWarehouseItem.objects.bulk_create(items_to_create)
+        cls.sync_order_warehouse_state(order)
 
-        if locked_order.warehouse_state == Order.WarehouseState.UNINITIALIZED:
-            locked_order.warehouse_state = Order.WarehouseState.DRAFT
-            locked_order.save(update_fields=['warehouse_state'])
-            order.warehouse_state = Order.WarehouseState.DRAFT
-            
-    @staticmethod
-    def _guess_category_by_tag(tag: str) -> str:
-        t = (tag or '').lower()
-        if 'handle' in t:
-            return OrderWarehouseItem.Category.HANDLES
-        if 'lock' in t or 'cylinder' in t:
-            return OrderWarehouseItem.Category.LOCKS
-        if 'hinge' in t:
-            return OrderWarehouseItem.Category.HINGES
-        return OrderWarehouseItem.Category.OTHER
-
-    @staticmethod
-    def _get_color_variants_map() -> dict:
-        qs = Hardware.objects.filter(
-            active=True,
-            color__isnull=False
-        ).exclude(common_name='').select_related('color').order_by('color__id')
-
-        mapping = defaultdict(list)
-        for h in qs:
-            len_key = h.get_numeric_par(1)
-            mode_key = '' if len_key is not None else (h.par1_value or '').strip().upper()
-            mapping[(h.common_name.strip(), len_key, mode_key)].append(h)
-        return mapping
+    # ------------------------------------------------------------------
+    # Подготовка данных для UI и печати
+    # ------------------------------------------------------------------
 
     @classmethod
-    def get_grouped_items_for_ui(cls, order: Order):
-        cls.ensure_initialized(order)
+    def get_grouped_items_for_slip(cls, slip: OrderWarehouseSlip):
+        """Группирует строки конкретной накладной по категориям для UI и печати."""
         variants_map = cls._get_color_variants_map()
-
         sections = {cat: [] for cat in cls.CATEGORY_ORDER}
         all_colors = set()
 
-        for item in order.warehouse_items.select_related('hardware__color').all():
+        for item in slip.items.select_related('hardware__color').all():
             options = []
             if item.common_name:
                 item_len = item.hardware.get_numeric_par(1) if item.hardware else None
@@ -585,3 +654,76 @@ class WarehousePackingSlipService:
             }
             for cat in cls.CATEGORY_ORDER
         ], sorted(all_colors)
+
+    # ------------------------------------------------------------------
+    # Обёртки обратной совместимости
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def ensure_initialized(cls, order: Order):
+        if order.warehouse_state == Order.WarehouseState.UNINITIALIZED or not order.warehouse_slips.exists():
+            cls.get_or_create_active_slip(order)
+
+    @classmethod
+    @transaction.atomic
+    def recalculate(cls, order: Order):
+        slip = cls.get_or_create_active_slip(order)
+        cls.recalculate_slip(slip)
+
+    @classmethod
+    def get_grouped_items_for_ui(cls, order: Order, slip_id: int | None = None):
+        slip = cls.get_or_create_active_slip(order, slip_id=slip_id)
+        return cls.get_grouped_items_for_slip(slip)
+
+    # ------------------------------------------------------------------
+    # Вспомогательные методы
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _fmt_num(val: float) -> str:
+        rounded = round(float(val), 2)
+        return f"{rounded:g}"
+
+    @staticmethod
+    def _get_effective_specs_by_item_id(order: Order, rich_items: list) -> dict:
+        """
+        Холостой прогон OrderSpecPipeline для получения эффективного BOM,
+        высот петель и чистых размеров полотен без сохранения снимков в БД.
+        """
+        if not rich_items:
+            return {}
+        try:
+            engine = OrderSpecEngine()
+            spec_obj = engine.execute(order, items=rich_items, phase='phase2', save_labels=False)
+            result = {}
+            for b_items in spec_obj.batches.values():
+                for sp in b_items:
+                    result[sp.item_id] = sp
+            return result
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _guess_category_by_tag(tag: str) -> str:
+        t = (tag or '').lower()
+        if 'handle' in t:
+            return OrderWarehouseItem.Category.HANDLES
+        if 'lock' in t or 'cylinder' in t:
+            return OrderWarehouseItem.Category.LOCKS
+        if 'hinge' in t:
+            return OrderWarehouseItem.Category.HINGES
+        return OrderWarehouseItem.Category.OTHER
+
+    @staticmethod
+    def _get_color_variants_map() -> dict:
+        qs = Hardware.objects.filter(
+            active=True,
+            color__isnull=False,
+        ).exclude(common_name='').select_related('color').order_by('color__id')
+
+        mapping = defaultdict(list)
+        for h in qs:
+            len_key = h.get_numeric_par(1)
+            mode_key = '' if len_key is not None else (h.par1_value or '').strip().upper()
+            mapping[(h.common_name.strip(), len_key, mode_key)].append(h)
+        return mapping

@@ -144,6 +144,7 @@ class HardwareAdmin(ModelAdmin):
     search_fields = ('name', 'sku', 'common_name', 'par1_value', 'description')
     autocomplete_fields = ('machining_feature', 'color')
     filter_horizontal = ('product_types', 'product_families', 'product_models', 'components')
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
     fieldsets = (
         ('מידע כללי', {
@@ -159,6 +160,7 @@ class HardwareAdmin(ModelAdmin):
             'description': 'par1 משמש למידה בס"מ (גיליוטינה) או סוג נעילה (WC / CYLINDER / KEY) לקישור זוגות.',
             'fields': (
                 'rule_tag',
+                'substitutes',
                 ('par1_label', 'par1_value', 'par1_desc'),
                 ('par2_label', 'par2_value', 'par2_desc'),
                 ('par3_label', 'par3_value', 'par3_desc'),

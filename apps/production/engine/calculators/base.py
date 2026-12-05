@@ -1,5 +1,5 @@
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Union
 
 from apps.catalog.models import Hardware, Material
@@ -39,11 +39,19 @@ class ItemRuntimeState:
     override_lock_height: Optional[float] = None
     override_hinge_heights: Optional[List[float]] = None
     hinge_hardware_id: Optional[int] = None
+    cylinder_hardware_id: Optional[int] = None
+    handle_hardware_id: Optional[int] = None
+    hardware_substitute_conditions: List[str] = field(default_factory=list)
     lock_alignment_meta: Optional[Dict[str, Any]] = None
 
     def add_error(self, message: str) -> None:
         if message not in self.spec.errors:
             self.spec.errors.append(message)
+
+    def add_hardware_substitute_condition(self, condition: str) -> None:
+        clean = str(condition or '').strip().lower()
+        if clean and clean not in self.hardware_substitute_conditions:
+            self.hardware_substitute_conditions.append(clean)
 
     def find_customizers(self, tags: Union[str, Set[str]]) -> List[OrderItemsGroupCustomizer]:
         tags_set = {tags.upper()} if isinstance(tags, str) else {t.upper() for t in tags}

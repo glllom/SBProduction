@@ -106,12 +106,19 @@ class _BaseAccordDriver(BaseMachineDriver):
         # 1. Путь и имя файла (реализуется в подклассе)
         file_path = self._build_file_path(ctx, family_code, customizer_entries)
 
-        # 2. Габариты полотна в мм (без '=')
+        # 2. Габариты полотна в мм
         dimensions = [
             f"DX{_fmt(ctx.height_mm)}",
             f"DY{_fmt(ctx.width_mm)}",
             f"DZ{_fmt(ctx.thickness_mm)}",
         ]
+        if (
+                ctx.width_bottom_mm is not None
+                and ctx.width_bottom_mm > 0
+                and round(float(ctx.width_bottom_mm), 2) != round(float(ctx.width_mm or 0), 2)
+        ):
+            dimensions.append(f"bDY={_fmt(ctx.width_bottom_mm)}")
+
 
         # 3. Параметры замка, петель, гравировки и кастомизаторов
         is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING

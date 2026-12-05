@@ -33,6 +33,51 @@ def _matches_product_scope(scoped_obj, product_model) -> bool:
     return False
 
 
+class SubstitutesMixin:
+    """Общая логика поиска и валидации JSON-подмен по SKU для Material и Hardware."""
+
+    def get_substitute_sku(self, condition: str) -> str | None:
+        """Возвращает SKU подменного элемента для заданного ключа (или None)."""
+        if not isinstance(self.substitutes, dict) or not condition:
+            return None
+        raw = self.substitutes.get(condition)
+        if raw is None:
+            target = str(condition).strip().lower()
+            for key, val in self.substitutes.items():
+                if str(key).strip().lower() == target:
+                    raw = val
+                    break
+        sku = str(raw).strip() if raw else ''
+        return sku or None
+
+    def validate_substitutes(self) -> None:
+        if self.substitutes in (None, ''):
+            self.substitutes = {}
+            return
+        if not isinstance(self.substitutes, dict):
+            raise ValidationError({'substitutes': 'שדה החלופות חייב להיות אובייקט JSON.'})
+
+        target_skus: dict[str, str] = {}
+        for key, val in self.substitutes.items():
+            key_clean = str(key or '').strip()
+            if not key_clean:
+                raise ValidationError({'substitutes': 'מפתח בתנאי החלפה לא יכול להיות ריק.'})
+            if not isinstance(val, str) or not val.strip():
+                raise ValidationError({'substitutes': f'הערך עבור "{key_clean}" חייב להיות מק"ט (מחרוזת לא ריקה).'})
+            sku = val.strip()
+            if self.sku and sku == self.sku.strip():
+                raise ValidationError({'substitutes': f'פריט לא יכול להפנות לעצמו תחת "{key_clean}".'})
+            target_skus[key_clean] = sku
+
+        if target_skus:
+            existing = set(
+                type(self).objects.filter(sku__in=set(target_skus.values())).values_list('sku', flat=True)
+            )
+            missing = [f'{k} -> {sku}' for k, sku in target_skus.items() if sku not in existing]
+            if missing:
+                raise ValidationError({'substitutes': f'מק"טים חלופיים לא נמצאו בקטלוג: {", ".join(missing)}'})
+
+
 # ==========================================
 # 1. HIERARCHY: ProductType -> ProductFamily
 # ==========================================
@@ -181,7 +226,7 @@ class Color(models.Model):
 # 3. HARDWARE & MATERIALS
 # ==========================================
 
-class Hardware(models.Model):
+class Hardware(SubstitutesMixin, models.Model):
     """
     General hardware components (locks, hinges, etc.)
     """
@@ -214,6 +259,12 @@ class Hardware(models.Model):
         db_index=True
     )
     sku = models.CharField('מק"ט', max_length=100, unique=True)
+    substitutes = models.JSONField(
+        'פרזול חלופי (JSON)',
+        default=dict,
+        blank=True,
+        help_text='מילון תנאי → מק"ט חלופי. דוגמה: {"door_closer": "hrdw_hinge_heavy", "double_door": "hrdw_cyl_dbl"}',
+    )
     price = models.DecimalField('מחיר', max_digits=10, decimal_places=2, default=0)
     description = models.TextField('תיאור', blank=True)
     is_warehouse_item = models.BooleanField(
@@ -320,6 +371,10 @@ class Hardware(models.Model):
     def is_compatible_with(self, product_model):
         return _matches_product_scope(self, product_model)
 
+    def clean(self):
+        super().clean()
+        self.validate_substitutes()
+
 
 class MachiningFeature(models.Model):
     code = models.SlugField(unique=True, verbose_name='קוד')
@@ -338,7 +393,7 @@ class MachiningFeature(models.Model):
         return f"{self.name} ({self.get_affects_role_display()})"
 
 
-class Material(models.Model):
+class Material(SubstitutesMixin, models.Model):
     name = models.CharField('שם', max_length=255)
     common_name = models.CharField('שם רגיל', max_length=255, blank=True, default='')
 
@@ -366,47 +421,9 @@ class Material(models.Model):
     def __str__(self):
         return f"{self.name}"
 
-    def get_substitute_sku(self, condition: str) -> str | None:
-        """Возвращает SKU подменного материала для заданного ключа (или None)."""
-        if not isinstance(self.substitutes, dict) or not condition:
-            return None
-        raw = self.substitutes.get(condition)
-        if raw is None:
-            target = str(condition).strip().lower()
-            for key, val in self.substitutes.items():
-                if str(key).strip().lower() == target:
-                    raw = val
-                    break
-        sku = str(raw).strip() if raw else ''
-        return sku or None
-
     def clean(self):
         super().clean()
-        if self.substitutes in (None, ''):
-            self.substitutes = {}
-            return
-        if not isinstance(self.substitutes, dict):
-            raise ValidationError({'substitutes': 'שדה החלופות חייב להיות אובייקט JSON.'})
-
-        target_skus: dict[str, str] = {}
-        for key, val in self.substitutes.items():
-            key_clean = str(key or '').strip()
-            if not key_clean:
-                raise ValidationError({'substitutes': 'מפתח בתנאי החלפה לא יכול להיות ריק.'})
-            if not isinstance(val, str) or not val.strip():
-                raise ValidationError({'substitutes': f'הערך עבור "{key_clean}" חייב להיות מק"ט (מחרוזת לא ריקה).'})
-            sku = val.strip()
-            if self.sku and sku == self.sku.strip():
-                raise ValidationError({'substitutes': f'חומר לא יכול להפנות לעצמו תחת "{key_clean}".'})
-            target_skus[key_clean] = sku
-
-        if target_skus:
-            existing = set(
-                Material.objects.filter(sku__in=set(target_skus.values())).values_list('sku', flat=True)
-            )
-            missing = [f'{k} -> {sku}' for k, sku in target_skus.items() if sku not in existing]
-            if missing:
-                raise ValidationError({'substitutes': f'מק"טים חלופיים לא נמצאו בקטלוג: {", ".join(missing)}'})
+        self.validate_substitutes()
 
 
 # ==========================================

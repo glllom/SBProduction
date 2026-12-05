@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, cnc_views, puzzle_studio_views
+from . import views, cnc_views, puzzle_studio_views, label_printing
 
 app_name = 'production'
 
@@ -28,6 +28,9 @@ urlpatterns = [
     path('api/bartender/confirm-print/', views.bartender_confirm_print, name='bartender-confirm-print'),
     path('order/<int:pk>/warehouse-setup/', views.order_warehouse_setup, name='order-warehouse-setup'),
     path('order/<int:pk>/labels/print/', views.order_labels_print, name='order-labels-print'),
+
+    path('kiosk/edge-label/', label_printing.edge_label_kiosk_view, name='edge_label_kiosk'),
+    path('kiosk/edge-label/lookup/', label_printing.edge_label_lookup_api, name='edge_label_lookup'),
 
     # Dev Tools / Режим бога (инспекция и принудительный пересчет батча)
     path('order/<int:pk>/spec-json/', views.spec_json_preview, name='spec-json-preview'),

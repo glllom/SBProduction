@@ -12,7 +12,10 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from django.conf import settings
 from django.db.models import F, QuerySet
+from django.http import JsonResponse
+from django.shortcuts import render
 from django.utils import timezone
+from django.views.decorators.http import require_GET
 
 from apps.orders.models import Order, OrderItem, OrderItemsGroup
 from apps.production.models import DoorLabel
@@ -198,3 +201,49 @@ def mark_labels_printed(label_ids: List[int]) -> int:
         print_count=F('print_count') + 1,
         last_printed_at=timezone.now(),
     )
+
+
+def edge_label_kiosk_view(request):
+    """Минималистичная страница станции печати торцевых наклеек."""
+    return render(request, 'production/edge_labels.html')
+
+
+@require_GET
+def edge_label_lookup_api(request):
+    """
+    Возвращает данные двери по номеру заказа и номеру двери из DoorLabel.
+    GET ?order_number=12345&item_mark=3
+    """
+    order_number = (request.GET.get('order_number') or '').strip()
+    item_mark = (request.GET.get('item_mark') or '').strip()
+
+    if not order_number or not item_mark:
+        return JsonResponse(
+            {'ok': False, 'error': 'יש להזין מספר הזמנה ומספר דלת'},
+            status=400,
+        )
+
+    label = (
+        DoorLabel.objects
+        .filter(order_number=order_number, item_mark=item_mark)
+        .order_by('-label_type', 'leaf_role')
+        .first()
+    )
+
+    if not label:
+        return JsonResponse(
+            {'ok': False, 'error': f'לא נמצאה דלת {item_mark} בהזמנה {order_number}'},
+            status=404,
+        )
+
+    # Точка расширения на будущее: здесь можно будет отмечать стадию готовности конкретной двери
+
+    return JsonResponse({
+        'ok': True,
+        'order_number': str(label.order_number),
+        'item_mark': str(label.item_mark),
+        'client_name': label.client_name or '',
+        'total_items': label.total_items or 0,
+        'product_family_name': label.product_family_name or '',
+        'is_paint': bool(label.is_paint),
+    })

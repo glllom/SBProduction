@@ -12,6 +12,29 @@
 {% endblock %}
 {% block content %}
     <div dir="rtl">
+        {% if all_slips|length > 1 or is_locked and remaining_unlocked_count > 0 %}
+            <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+                {% for s in all_slips %}
+                    <a href="{% url 'production:order-warehouse-setup' order.id %}?slip={{ s.id }}"
+                       class="btn btn-sm {% if s.id == slip.id %}btn-primary fw-semibold{% else %}btn-outline-secondary{% endif %}">
+                        {% if s.state == 'LOCKED' %}
+                            <i class="bi bi-lock-fill me-1"></i>תעודה #{{ s.number }}
+                        {% else %}
+                            <i class="bi bi-pencil-square me-1"></i>תעודה #{{ s.number }} (טיוטה)
+                        {% endif %}
+                    </a>
+                {% endfor %}
+                {% if is_locked and remaining_unlocked_count > 0 and not has_draft_slip %}
+                    <button type="submit"
+                            form="warehouseForm"
+                            name="action"
+                            value="create_remaining"
+                            class="btn btn-sm btn-outline-success fw-semibold">
+                        <i class="bi bi-plus-circle me-1"></i>תעודה חדשה ליתרה ({{ remaining_unlocked_count }} קבוצות)
+                    </button>
+                {% endif %}
+            </div>
+        {% endif %}
         <!-- Верхняя строка: клиент и сервисные действия -->
         <div class="sb-page-header align-items-center justify-content-between gap-3 mb-3">
             <div class="d-flex align-items-center flex-wrap gap-2">
@@ -20,11 +43,11 @@
                 </span>
                 <div>
                     <h2 class="sb-page-title mb-0">{{ order.customer }}</h2>
-                    {% if is_locked and order.warehouse_locked_at %}
+                    {% if is_locked and slip.locked_at %}
                         <div class="text-muted small">
-                            אושר ב-{{ order.warehouse_locked_at|date:"d/m/Y" }}
-                            {% if order.warehouse_locked_by %}
-                                ע״י {{ order.warehouse_locked_by.get_full_name|default:order.warehouse_locked_by.username }}
+                            אושר ב-{{ slip.locked_at|date:"d/m/Y" }}
+                            {% if slip.locked_by %}
+                                ע״י {{ slip.locked_by.get_full_name|default:slip.locked_by.username }}
                             {% endif %}
                         </div>
                     {% endif %}
@@ -33,18 +56,26 @@
             <div class="d-flex align-items-center flex-wrap gap-2">
                 <!-- Кнопка раскрытия общего примечания -->
                 <button type="button"
-                        class="btn btn-sm {% if order.warehouse_notes %}btn-outline-accent{% else %}btn-outline-secondary{% endif %}"
+                        class="btn btn-sm {% if slip.notes %}btn-outline-accent{% else %}btn-outline-secondary{% endif %}"
                         data-bs-toggle="collapse"
                         data-bs-target="#warehouseNotesCollapse"
-                        aria-expanded="{% if order.warehouse_notes %}true{% else %}false{% endif %}"
+                        aria-expanded="{% if slip.notes %}true{% else %}false{% endif %}"
                         aria-controls="warehouseNotesCollapse">
                     <i class="bi bi-chat-right-text me-1"></i>הערות למחסן
                 </button>
+                <button type="button"
+                        class="btn btn-sm {% if selected_groups_count < total_groups_count %}btn-outline-primary fw-semibold{% else %}btn-outline-secondary{% endif %}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#groupFilterModal">
+                    <i class="bi bi-funnel me-1"></i>סינון קבוצות
+                    <span class="badge bg-primary-subtle text-primary ms-1">{{ selected_groups_count }}/{{ total_groups_count }}</span>
+                </button>
                 {% if is_locked %}
-                    <a href="{% url 'production:station-report' order.id %}?station=WAREHOUSE"
+                    <a href="{% url 'production:station-report' order.id %}?station=WAREHOUSE&slip={{ slip.id }}"
                        target="_blank"
-                       class="btn btn-sm btn-primary fw-semibold">
-                        <i class="bi bi-printer me-1"></i>הדפסת תעודת ליקוט
+                       class="btn btn-sm btn-primary fw-semibold"
+                       onclick="return handleReprintClick(event, this, {{ slip.print_count }})">
+                        <i class="bi bi-printer me-1"></i>הדפסת תעודת ליקוט #{{ slip.number }}
                     </a>
                     {% if is_admin %}
                         <!-- Кнопка снятия блокировки -->
@@ -78,8 +109,9 @@
         </div>
         <form method="post" id="warehouseForm">
             {% csrf_token %}
+            <input type="hidden" name="slip_id" value="{{ slip.id }}">
             <!-- Карточка общих примечаний к накладной -->
-            <div class="collapse {% if order.warehouse_notes %}show{% endif %} mb-3"
+            <div class="collapse {% if slip.notes %}show{% endif %} mb-3"
                  id="warehouseNotesCollapse">
                 <div class="card">
                     <div class="card-body py-2 px-3">
@@ -91,7 +123,7 @@
                                   class="form-control form-control-sm"
                                   rows="2"
                                   {% if is_locked %}disabled{% endif %}
-                                  placeholder="הקלד הנחיות מיוחדות לליקוט או לאריזה...">{{ order.warehouse_notes }}</textarea>
+                                  placeholder="הקלד הנחיות מיוחדות לליקוט או לאריזה...">{{ slip.notes }}</textarea>
                     </div>
                 </div>
             </div>
@@ -276,10 +308,11 @@
                                 <i class="bi bi-save me-1"></i>שמור טיוטה
                             </button>
                         {% else %}
-                            <a href="{% url 'production:station-report' order.id %}?station=WAREHOUSE"
+                            <a href="{% url 'production:station-report' order.id %}?station=WAREHOUSE&slip={{ slip.id }}"
                                target="_blank"
-                               class="btn btn-primary fw-semibold">
-                                <i class="bi bi-printer me-1"></i>הדפסת תעודת ליקוט
+                               class="btn btn-primary fw-semibold"
+                               onclick="return handleReprintClick(event, this, {{ slip.print_count }})">
+                                <i class="bi bi-printer me-1"></i>הדפסת תעודת ליקוט #{{ slip.number }}
                             </a>
                         {% endif %}
                     </div>
@@ -291,6 +324,97 @@
                 </div>
             </div>
         </form>
+        <div class="modal fade"
+             id="groupFilterModal"
+             tabindex="-1"
+             aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                <div class="modal-content" dir="rtl">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            <i class="bi bi-funnel me-2 text-primary"></i>סינון קבוצות לתעודה #{{ slip.number }}
+                        </h5>
+                        <button type="button"
+                                class="btn-close m-0"
+                                data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="slip_id" value="{{ slip.id }}">
+                        <input type="hidden" name="action" value="apply_groups">
+                        <div class="modal-body p-0">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width: 44px;" class="text-center">
+                                            {% if not is_locked %}
+                                                <input type="checkbox"
+                                                       class="form-check-input"
+                                                       id="selectAllOpenGroups"
+                                                       title="בחר הכל">
+                                            {% endif %}
+                                        </th>
+                                        <th>קבוצה / דגם</th>
+                                        <th class="text-center">מנה</th>
+                                        <th class="text-center">כמות</th>
+                                        <th>דלתות (מספרים)</th>
+                                        <th>סטטוס</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in group_rows %}
+                                        <tr class="{% if row.locked_in_slip_number %}table-light text-muted{% endif %}">
+                                            <td class="text-center">
+                                                <input type="checkbox"
+                                                       name="selected_groups"
+                                                       value="{{ row.group.id }}"
+                                                       class="form-check-input open-group-cb"
+                                                       {% if row.is_selected %}checked{% endif %}
+                                                       {% if is_locked or row.locked_in_slip_number %}disabled{% endif %}>
+                                            </td>
+                                            <td class="fw-semibold">{{ row.product_label }}</td>
+                                            <td class="text-center">
+                                                {% if row.batch_number %}
+                                                    <span class="badge bg-secondary-subtle text-secondary">מנה {{ row.batch_number }}</span>
+                                                {% else %}
+                                                    —
+                                                {% endif %}
+                                            </td>
+                                            <td class="text-center fw-bold">{{ row.items_count }}</td>
+                                            <td class="small font-monospace">{{ row.marks_str }}</td>
+                                            <td>
+                                                {% if row.locked_in_slip_number %}
+                                                    <span class="sb-badge-soft sb-success">
+                                                        <i class="bi bi-lock-fill me-1"></i>נעול בתעודה #{{ row.locked_in_slip_number }}
+                                                    </span>
+                                                {% elif is_locked and row.is_selected %}
+                                                    <span class="sb-badge-soft sb-success">
+                                                        <i class="bi bi-lock-fill me-1"></i>בתעודה זו
+                                                    </span>
+                                                {% else %}
+                                                    <span class="sb-badge-soft sb-accent">פתוח</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="modal-footer justify-content-between">
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    data-bs-dismiss="modal">סגור</button>
+                            {% if not is_locked %}
+                                <button type="submit" class="btn btn-primary fw-semibold">
+                                    <i class="bi bi-check2 me-1"></i>החל סינון וחשב פריטים
+                                </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
     </div>
     <style>
         /* Строгая сетка 1px в цветах дизайн-системы (без двойных границ по краям карточки) */
@@ -558,5 +682,31 @@
                 });
             });
         });
+
+        async function handleReprintClick(event, linkEl, printCount) {
+            if (!printCount || printCount <= 0) {
+                return true;
+            }
+            event.preventDefault();
+            const ok = await sbConfirm({
+                title: 'הדפסה חוזרת של תעודת ליקוט',
+                message: 'תעודה זו כבר הודפסה בעבר. האם להדפיס אותה שוב?',
+                variant: 'warning',
+                okText: 'הדפס שוב'
+            });
+            if (ok) {
+                window.open(linkEl.href, '_blank');
+            }
+            return false;
+        }
+
+        const selectAllCb = document.getElementById('selectAllOpenGroups');
+        if (selectAllCb) {
+            selectAllCb.addEventListener('change', function () {
+                document.querySelectorAll('.open-group-cb:not(:disabled)').forEach(cb => {
+                    cb.checked = this.checked;
+                });
+            });
+        }
     </script>
 {% endblock %}
