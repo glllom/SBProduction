@@ -77,6 +77,62 @@ class OrderReferenceCache:
             return None
         return self.materials_by_sku.get(sku)
 
+    @staticmethod
+    def is_hardware_compatible(hw: Hardware, product_model: Optional[ProductModel]) -> bool:
+        """Проверка совместимости фурнитуры с моделью двери по предзагруженным M2M (0 запросов к БД)."""
+        if not product_model:
+            return True
+
+        type_ids = {t.id for t in hw.product_types.all()}
+        family_ids = {f.id for f in hw.product_families.all()}
+        model_ids = {m.id for m in hw.product_models.all()}
+
+        if not (type_ids or family_ids or model_ids):
+            return True
+
+        if model_ids:
+            if product_model.id in model_ids:
+                return True
+            if product_model.parent_model_id and product_model.parent_model_id in model_ids:
+                return True
+
+        if family_ids and product_model.product_family_id in family_ids:
+            return True
+
+        if type_ids and product_model.product_family.product_type_id in type_ids:
+            return True
+
+        return False
+
+    def get_hardware_substitute(
+            self,
+            hardware: Optional[Hardware],
+            condition: str,
+            family_code: Optional[str] = None,
+            product_model: Optional[ProductModel] = None,
+    ) -> Optional[Hardware]:
+        """
+        Возвращает подменную фурнитуру из кэша по условию (door_closer, double_door и т.д.).
+        Приоритет ключей: "<condition>:<family_code>" -> "<condition>".
+        """
+        if not hardware or not condition:
+            return None
+
+        sku = hardware.get_substitute_sku(f"{condition}:{family_code}") if family_code else None
+        if not sku:
+            sku = hardware.get_substitute_sku(condition)
+        if not sku:
+            return None
+
+        candidate = self.hardware_by_sku.get(sku)
+        if not candidate:
+            return None
+
+        if product_model and not self.is_hardware_compatible(candidate, product_model):
+            return None
+
+        return candidate
+    
     @classmethod
     def load_for_order(cls, order, items: List[OrderItem], phase: str = 'phase2') -> 'OrderReferenceCache':
         cache = cls()
@@ -209,7 +265,12 @@ class OrderReferenceCache:
         for hw in (
                 Hardware.objects.filter(active=True)
                         .select_related('color', 'machining_feature')
-                        .prefetch_related('components__machining_feature')
+                        .prefetch_related(
+                    'components__machining_feature',
+                    'product_types',
+                    'product_families',
+                    'product_models',
+                )
                         .order_by('id')
         ):
             cache.hardware_by_id[hw.id] = hw

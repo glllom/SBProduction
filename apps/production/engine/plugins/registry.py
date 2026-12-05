@@ -83,13 +83,13 @@ class BaseCustomizerPlugin:
     ) -> None:
         """Вызывается после сборки BOM (для добавления или правки spec.bom_items)."""
 
-    def on_hardware(
+    def on_before_hardware(
             self,
             state: ItemRuntimeState,
             gc: OrderItemsGroupCustomizer,
             cache: OrderReferenceCache,
     ) -> None:
-        """Вызывается после расчёта фурнитуры и её высот (calculate_hardware)."""
+        """Вызывается перед расчётом фурнитуры и её высот (для условий подмены и переопределений)."""
 
     def on_routing(
             self,

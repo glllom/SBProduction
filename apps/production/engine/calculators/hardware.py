@@ -35,6 +35,7 @@ def calculate_hardware(state: ItemRuntimeState, cache: OrderReferenceCache) -> N
     _select_lock_option(state, cache)
     _select_handle(state, cache)
     _select_hinges(state, cache)
+    _apply_hardware_substitutes(state, cache)
     _calculate_lock_position(state, cache)
     _calculate_hinge_positions(state, cache)
     _calculate_frame_positions(state)
@@ -156,6 +157,7 @@ def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
     if not spec.lock_id or spec.lock_name == 'ללא מנעול':
+        state.cylinder_hardware_id = None
         spec.lock_option_type = MODE_LABELS['NONE']
         state.lock_mode = 'NONE'
         state.set_bom_hardware_slot('cylinder', 'צילינדר', None, cache)
@@ -194,9 +196,7 @@ def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> 
     state.lock_mode = target_mode
     spec.lock_option_type = MODE_LABELS.get(target_mode, MODE_LABELS['WC'])
 
-    if cylinder_hw and spec.is_double_door:
-        cylinder_hw = _resolve_double_door_cylinder(cylinder_hw, cache)
-
+    state.cylinder_hardware_id = cylinder_hw.id if cylinder_hw else None
     state.set_bom_hardware_slot('cylinder', 'צילינדר', cylinder_hw, cache)
 
     matched_lock = cache.find_hardware_variant(curr_lock, 'LOCK', target_mode, match_color=False)
@@ -215,12 +215,14 @@ def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec.has_handle = has_handle
     if not has_handle or not state.order.handle_id:
         spec.handle_name = 'ללא ידית'
+        state.handle_hardware_id = None
         state.set_bom_hardware_slot('handle', 'ידיות', None, cache)
         return
 
     base_handle = cache.hardware_by_id.get(state.order.handle_id, state.order.handle)
     eff_handle = cache.find_hardware_variant(base_handle, 'HANDLE', state.lock_mode, match_color=True)
     spec.handle_name = eff_handle.name
+    state.handle_hardware_id = eff_handle.id
     state.set_bom_hardware_slot('handle', 'ידיות', eff_handle, cache)
 
 
@@ -441,3 +443,113 @@ def _resolve_double_door_cylinder(cylinder_hw: Hardware, cache: OrderReferenceCa
         return cylinder_hw
     repl = cache.hardware_by_sku.get(replacement_sku)
     return repl if (repl and repl.role == 'CYLINDER') else cylinder_hw
+
+
+def _collect_hardware_substitute_conditions(state: ItemRuntimeState) -> List[str]:
+    """
+    Собирает все активные ключи условий для JSON `Hardware.substitutes`:
+    - 'outward' при открытии наружу;
+    - 'double_door' для двустворчатой двери;
+    - все теги подключённых кастомизаторов группы (в нижнем регистре, например 'door_closer');
+    - явные условия, добавленные плагинами через state.add_hardware_substitute_condition(...).
+    """
+    raw: List[str] = []
+    if str(getattr(state.item, 'opening', '') or '').strip().upper() in ('OUT', 'OUTWARD', 'החוצה'):
+        raw.append('outward')
+    if state.spec.is_double_door:
+        raw.append('double_door')
+
+    for gc in state.customizers:
+        tag_str = (gc.customizer.tag or '').strip()
+        for token in tag_str.replace(',', ' ').split():
+            clean = token.strip().lower()
+            if clean:
+                raw.append(clean)
+
+    for cond in state.hardware_substitute_conditions:
+        clean = str(cond or '').strip().lower()
+        if clean:
+            raw.append(clean)
+
+    return list(dict.fromkeys(raw))
+
+
+def _resolve_substituted_hw(
+        hw: Optional[Hardware],
+        conditions: List[str],
+        family_code: Optional[str],
+        state: ItemRuntimeState,
+        cache: OrderReferenceCache,
+) -> Optional[Hardware]:
+    """Последовательно применяет подходящие подмены из JSON `substitutes` без зацикливания."""
+    if not hw or not conditions:
+        return hw
+
+    current = cache.hardware_by_id.get(hw.id, hw)
+    visited = {current.id}
+
+    for cond in conditions:
+        sub = cache.get_hardware_substitute(
+            current,
+            cond,
+            family_code=family_code,
+            product_model=state.product,
+        )
+        if sub and sub.id not in visited:
+            current = sub
+            visited.add(sub.id)
+
+    return current
+
+
+def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
+    """
+    Применяет JSON-подмены `Hardware.substitutes` к выбранным замку, цилиндру, ручке и петлям
+    ДО расчёта высот, ЧПУ-макросов и выгрузки в склад.
+    """
+    conditions = _collect_hardware_substitute_conditions(state)
+    if not conditions:
+        return
+
+    spec = state.spec
+    family = getattr(state.product, 'product_family', None) if state.product else None
+    family_code = getattr(family, 'code', None)
+
+    # 1. Замок
+    if spec.lock_id:
+        curr_lock = cache.hardware_by_id.get(spec.lock_id)
+        sub_lock = _resolve_substituted_hw(curr_lock, conditions, family_code, state, cache)
+        if sub_lock and sub_lock.id != spec.lock_id:
+            sub_lock = cache.find_hardware_variant(sub_lock, 'LOCK', state.lock_mode, match_color=False)
+            spec.lock_id = sub_lock.id
+            spec.lock_name = (sub_lock.common_name or '').strip() or sub_lock.name
+            state.set_bom_hardware_slot('lock', 'Lock', sub_lock, cache)
+
+    # 2. Цилиндр (JSON substitutes имеет приоритет; если не задан — остаётся fallback через par1..3_value)
+    if state.cylinder_hardware_id:
+        curr_cyl = cache.hardware_by_id.get(state.cylinder_hardware_id)
+        sub_cyl = _resolve_substituted_hw(curr_cyl, conditions, family_code, state, cache)
+        if curr_cyl and sub_cyl and sub_cyl.id == curr_cyl.id and spec.is_double_door:
+            sub_cyl = _resolve_double_door_cylinder(curr_cyl, cache)
+        if sub_cyl and sub_cyl.id != state.cylinder_hardware_id:
+            state.cylinder_hardware_id = sub_cyl.id
+            state.set_bom_hardware_slot('cylinder', 'צילינדר', sub_cyl, cache)
+
+    # 3. Ручка
+    if state.handle_hardware_id:
+        curr_handle = cache.hardware_by_id.get(state.handle_hardware_id)
+        sub_handle = _resolve_substituted_hw(curr_handle, conditions, family_code, state, cache)
+        if sub_handle and sub_handle.id != state.handle_hardware_id:
+            sub_handle = cache.find_hardware_variant(sub_handle, 'HANDLE', state.lock_mode, match_color=True)
+            state.handle_hardware_id = sub_handle.id
+            spec.handle_name = sub_handle.name
+            state.set_bom_hardware_slot('handle', 'ידיות', sub_handle, cache)
+
+    # 4. Петли (после замены _calculate_hinge_positions сам возьмёт высоты новой петли из HingeStandardHeight)
+    if state.hinge_hardware_id:
+        curr_hinge = cache.hardware_by_id.get(state.hinge_hardware_id)
+        sub_hinge = _resolve_substituted_hw(curr_hinge, conditions, family_code, state, cache)
+        if sub_hinge and sub_hinge.id != state.hinge_hardware_id:
+            state.hinge_hardware_id = sub_hinge.id
+            spec.hinge_name = (sub_hinge.common_name or '').strip() or sub_hinge.name
+            state.set_bom_hardware_slot('hinge', 'צירים', sub_hinge, cache)

@@ -171,7 +171,7 @@ class OrderSpecEngine:
         stages = (
             ("geometry", lambda: calculate_geometry(state), None, 'on_geometry'),
             ("bom", lambda: calculate_bom(state, cache), 'on_before_bom', 'on_bom'),
-            ("hardware", lambda: calculate_hardware(state, cache), None, 'on_hardware'),
+            ("hardware", lambda: calculate_hardware(state, cache), 'on_before_hardware', 'on_hardware'),
             ("routing", lambda: calculate_routing(state, cache), None, 'on_routing'),
             ("visuals", lambda: calculate_visuals(state, cache), None, 'on_visuals'),
         )
