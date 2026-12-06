@@ -104,13 +104,18 @@
         }
 
         @page {
-            size: 200mm 100mm;
+            size: 285mm 35mm;
             margin: 0;
         }
 
         @media print {
-            body {
+            html, body {
+                width: 285mm;
+                height: 35mm;
+                margin: 0;
+                padding: 0;
                 background: #ffffff;
+                overflow: hidden;
             }
 
             .kiosk-ui {
@@ -119,48 +124,44 @@
 
             #print-area {
                 display: flex !important;
-                flex-direction: column;
-                justify-content: space-between;
-                width: 200mm;
-                height: 100mm;
-                padding: 3mm 4mm;
+                flex-direction: row;
+                align-items: center;
+                justify-content: flex-start;
+                gap: 10mm;
+                width: 285mm;
+                height: 35mm;
+                padding: 2mm 10mm;
                 overflow: hidden;
-            }
-
-            .lbl-row {
-                display: flex;
-                justify-content: space-between;
-                align-items: baseline;
-                gap: 4mm;
+                direction: rtl;
             }
 
             .lbl-order {
-                font-size: 22pt;
+                font-size: 58pt;
                 font-weight: 700;
+                line-height: 1;
+                white-space: nowrap;
+                flex-shrink: 0;
+                direction: ltr;
             }
 
             .lbl-door {
-                font-size: 20pt;
+                font-size: 54pt;
                 font-weight: 700;
+                line-height: 1;
+                white-space: nowrap;
+                flex-shrink: 0;
                 direction: ltr;
             }
 
             .lbl-client {
-                font-size: 15pt;
+                font-size: 45pt;
                 font-weight: 600;
+                line-height: 1;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
-            }
-
-            .lbl-footer {
-                font-size: 12pt;
-            }
-
-            .lbl-paint {
-                font-weight: 700;
-                padding: 0.5mm 2mm;
-                border: 1.5pt solid #000000;
+                min-width: 0;
+                flex: 1;
             }
         }
         </style>
@@ -181,17 +182,11 @@
                 <div id="status-box" class="status-box"></div>
             </form>
         </div>
-        <!-- Шаблон наклейки 100mm × 50mm (на экране скрыт, рендерится только на принтер) -->
+        <!-- Шаблон наклейки 285mm × 35mm -->
         <div id="print-area">
-            <div class="lbl-row">
-                <span class="lbl-order" id="p-order"></span>
-                <span class="lbl-door" id="p-door"></span>
-            </div>
-            <div class="lbl-client" id="p-client"></div>
-            <div class="lbl-row lbl-footer">
-                <span id="p-family"></span>
-                <span id="p-paint" class="lbl-paint" style="display:none;">צבע</span>
-            </div>
+            <span class="lbl-order" id="p-order"></span>
+            <span class="lbl-door" id="p-door"></span>
+            <span class="lbl-client" id="p-client"></span>
         </div>
         <script>
     const LOOKUP_URL = "{% url 'production:edge_label_lookup' %}";
@@ -245,8 +240,8 @@
             document.getElementById('p-order').textContent = data.order_number;
             document.getElementById('p-door').textContent = `${data.item_mark}/${data.total_items}`;
             document.getElementById('p-client').textContent = data.client_name;
-            document.getElementById('p-family').textContent = data.product_family_name;
-            document.getElementById('p-paint').style.display = data.is_paint ? 'inline-block' : 'none';
+            {#document.getElementById('p-family').textContent = data.product_family_name;#}
+            {#document.getElementById('p-paint').style.display = data.is_paint ? 'inline-block' : 'none';#}
 
             window.print();
             setStatus(`הודפס: הזמנה ${data.order_number}, דלת ${data.item_mark}/${data.total_items}`);
