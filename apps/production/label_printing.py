@@ -97,12 +97,10 @@ def _natural_mark_key(raw_mark: Optional[str]) -> List:
 
 
 def sort_labels_for_print(labels: Iterable[DoorLabel]) -> List[DoorLabel]:
-    """Сортировка наклеек: батч -> натуральный номер двери -> роль створки -> тип наклейки."""
+    """Сортировка наклеек: тип наклейки (0 -> 1 -> 2) -> натуральный номер двери -> роль створки."""
 
     def _key(lbl: DoorLabel):
-        group = getattr(getattr(lbl, 'order_item', None), 'group', None)
-        batch_num = group.batch_number if (group and group.batch_number is not None) else 0
-        return (batch_num, _natural_mark_key(lbl.item_mark), lbl.leaf_role, lbl.label_type, lbl.id)
+        return (lbl.label_type, _natural_mark_key(lbl.item_mark), lbl.leaf_role, lbl.id)
 
     return sorted(labels, key=_key)
 
