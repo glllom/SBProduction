@@ -2,6 +2,7 @@ import csv
 
 from django.core.management.base import BaseCommand
 
+from apps.production.label_printing import _natural_mark_key
 from apps.production.models import DoorLabel
 
 FIELDS = [
@@ -10,7 +11,7 @@ FIELDS = [
     'product_family_name', 'product_family_code',
     'width', 'width_bottom', 'height', 'direction', 'edge_type', 'is_paint',
     'lock_name', 'lock_height',
-    'hinge_name', 'hinge_1', 'hinge_2', 'hinge_3', 'hinge_4', 'hinge_5',
+    'hinge_name', 'hinges_str',
     'addons_summary', 'comment',
     'target_machine', 'qr_payload', 'front_program_code',
 ]
@@ -32,13 +33,21 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        qs = DoorLabel.objects.all().order_by(
-            'order_number', 'item_mark', 'leaf_role', 'label_type'
-        )
+        qs = DoorLabel.objects.all()
         if options['order']:
             qs = qs.filter(order_number=options['order'])
 
         rows = list(qs.values(*FIELDS))
+        rows.sort(
+            key=lambda r: (
+                str(r['order_number'] or ''),
+                r['label_type'],
+                _natural_mark_key(r['item_mark']),
+                r['leaf_role'],
+                r['id'],
+            )
+        )
+
         with open(options['out'], 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.DictWriter(f, fieldnames=FIELDS)
             writer.writeheader()

@@ -93,11 +93,13 @@ class DoorLabel(models.Model):
     lock_name = models.CharField('שם מנעול', max_length=128, blank=True, default='')
     lock_height = models.FloatField('גובה מנעול', null=True, blank=True)
     hinge_name = models.CharField('שם ציר', max_length=128, blank=True, default='')
-    hinge_1 = models.FloatField('ציר 1', null=True, blank=True)
-    hinge_2 = models.FloatField('ציר 2', null=True, blank=True)
-    hinge_3 = models.FloatField('ציר 3', null=True, blank=True)
-    hinge_4 = models.FloatField('ציר 4', null=True, blank=True)
-    hinge_5 = models.FloatField('ציר 5', null=True, blank=True)
+    hinges_str = models.CharField(
+        max_length=64,
+        blank=True,
+        default='',
+        verbose_name='גבהי צירים (מחרוזת)',
+    )
+
     addons_summary = models.TextField('סיכום תוספות', blank=True, default='')
     comment = models.TextField('הערה', blank=True, default='')
 
@@ -122,7 +124,7 @@ class DoorLabel(models.Model):
 
     def __str__(self):
         return f"{self.order_number} - פריט {self.item_mark} (סוג {self.label_type})"
-    
+
 
 class StationStatus(models.TextChoices):
     PENDING = 'PENDING', 'ממתין'

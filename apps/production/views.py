@@ -549,13 +549,24 @@ from apps.production.models import OrderSpecificationSnapshot
 @login_required
 def order_erp_json_preview(request, pk):
     """
-    Черновой JSON-отчёт по материалам и комплектующим заказа для Priority ERP.
-    Формат: {"SKU": quantity, ...}
+    Эффективный BOM заказа для Priority ERP.
+    Формат:
+    {
+        "order_number": "...",
+        "materials": {"SKU": quantity, ...},
+        "hardware": {
+            "1": {"SKU": quantity, ...},
+            "2": {"SKU": quantity, ...}
+        }
+    }
+    - materials собирается из последнего снэпшота спецификации.
+    - hardware разбивается по номерам заблокированных накладных (OrderWarehouseSlip).
     """
-    order = get_object_or_404(Order, pk=pk)
-    totals = defaultdict(float)
+    from apps.orders.models import OrderWarehouseSlip
 
-    def _add_qty(sku: str, fallback_name: str, raw_qty) -> None:
+    order = get_object_or_404(Order, pk=pk)
+
+    def _add_qty(bucket: dict, sku: str, fallback_name: str, raw_qty) -> None:
         try:
             qty = float(raw_qty or 0)
         except (ValueError, TypeError):
@@ -564,18 +575,20 @@ def order_erp_json_preview(request, pk):
             return
         clean_sku = str(sku or '').strip()
         key = clean_sku if clean_sku else f"NO_SKU: {str(fallback_name or 'unknown').strip()}"
-        totals[key] += qty
+        bucket[key] += qty
 
-    # 1. Комплектующие из складской ведомости (если уже сформирована)
-    warehouse_items = list(order.warehouse_items.all())
-    has_warehouse = bool(warehouse_items)
-    for wh in warehouse_items:
-        _add_qty(wh.sku, wh.name, wh.quantity)
+    def _format_bucket(bucket: dict) -> dict:
+        formatted = {}
+        for sku_key in sorted(bucket.keys()):
+            val = round(bucket[sku_key], 2)
+            formatted[sku_key] = int(val) if val.is_integer() else val
+        return formatted
 
-    # 2. Материалы (и фурнитура, если складская ведомость ещё пуста) из последнего снэпшота
+    # 1. Материалы — из последнего снэпшота спецификации
+    materials_totals = defaultdict(float)
     snapshot = (
         OrderSpecificationSnapshot.objects.filter(order=order)
-        .order_by('-created_at')
+        .order_by('-created_at', '-id')
         .first()
     )
     if snapshot and isinstance(snapshot.spec_data, dict):
@@ -583,17 +596,33 @@ def order_erp_json_preview(request, pk):
         for batch_items in batches.values():
             for item_spec in batch_items or []:
                 for bi in item_spec.get('bom_items') or []:
-                    bi_type = bi.get('type')
-                    if bi_type == 'material':
-                        _add_qty(bi.get('sku'), bi.get('item_name'), bi.get('quantity'))
-                    elif bi_type == 'hardware' and not has_warehouse:
-                        _add_qty(bi.get('sku'), bi.get('item_name'), bi.get('quantity'))
+                    if bi.get('type') == 'material':
+                        _add_qty(
+                            materials_totals,
+                            bi.get('sku'),
+                            bi.get('item_name'),
+                            bi.get('quantity'),
+                        )
 
-    # Округляем и убираем лишние .0 для целых чисел
-    result = {}
-    for sku_key in sorted(totals.keys()):
-        val = round(totals[sku_key], 2)
-        result[sku_key] = int(val) if val.is_integer() else val
+    # 2. Комплектующие — по каждой заблокированной накладной отдельно
+    hardware_by_slip = {}
+    locked_slips = (
+        order.warehouse_slips.filter(state=OrderWarehouseSlip.State.LOCKED)
+        .prefetch_related('items')
+        .order_by('number', 'id')
+    )
+    for slip in locked_slips:
+        slip_totals = defaultdict(float)
+        for wh in slip.items.all():
+            _add_qty(slip_totals, wh.sku, wh.name, wh.quantity)
+        if slip_totals:
+            hardware_by_slip[str(slip.number)] = _format_bucket(slip_totals)
+
+    result = {
+        'order_number': str(order.order_number),
+        'materials': _format_bucket(materials_totals),
+        'hardware': hardware_by_slip,
+    }
 
     return JsonResponse(result, json_dumps_params={'ensure_ascii': False, 'indent': 2})
 

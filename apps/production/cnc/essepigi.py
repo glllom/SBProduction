@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from django.core.exceptions import ObjectDoesNotExist
-
 from apps.production.models import DoorLabel
 from .registry import BaseMachineDriver, MachineContext, register_machine
 
@@ -211,47 +209,6 @@ class EssepigiDriver(BaseMachineDriver):
             self._fill_machining_slots(fields, ctx, customizer_entries, family_code)
 
         return ",".join(fields)
-
-    @staticmethod
-    def _collect_customizer_entries(ctx: MachineContext) -> list:
-        """Собирает объекты CustomizerMacroFile для обязательных и групповых кастомизаторов."""
-        state = ctx.state
-        if not state:
-            return []
-
-        cached_map = getattr(ctx.cache, 'customizer_macros', None) if ctx.cache else None
-        customizers = []
-        seen_ids: set[int] = set()
-
-        product = getattr(state, 'product', None)
-        if product and ctx.cache:
-            req_map = getattr(ctx.cache, 'required_customizers_by_product', None) or {}
-            for cust in req_map.get(product.id, []):
-                if cust.id not in seen_ids:
-                    seen_ids.add(cust.id)
-                    customizers.append(cust)
-
-        for gc in getattr(state, 'customizers', None) or []:
-            cust = getattr(gc, 'customizer', None)
-            if cust and cust.id not in seen_ids:
-                seen_ids.add(cust.id)
-                customizers.append(cust)
-
-        entries = []
-        for cust in customizers:
-            cmf = None
-            if isinstance(cached_map, dict):
-                cmf = cached_map.get(cust.id)
-            else:
-                try:
-                    cmf = cust.macro_file
-                except ObjectDoesNotExist:
-                    cmf = None
-
-            if cmf is not None:
-                entries.append(cmf)
-
-        return entries
 
     def _fill_machining_slots(
             self,

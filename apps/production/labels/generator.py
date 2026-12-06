@@ -47,7 +47,7 @@ _LABEL_UPDATE_FIELDS = [
     'product_family_name', 'product_family_code',
     'width', 'width_bottom', 'height', 'direction', 'edge_type', 'edge_sides', 'is_paint',
     'lock_name', 'lock_height',
-    'hinge_name', 'hinge_1', 'hinge_2', 'hinge_3', 'hinge_4', 'hinge_5',
+    'hinge_name', 'hinges_str',
     'addons_summary', 'comment',
     'target_machine', 'qr_payload', 'front_program_code',
 ]
@@ -246,7 +246,12 @@ class DoorLabelGenerator:
         )
         fallback_front_code = cache.front_engravings.get(front.id, "") if front else ""
         addons_summary = cls._build_addons_summary(spec)
-        padded_hinges = (list(spec.hinge_heights or []) + [None] * 5)[:5]
+        hinges_str = " / ".join(
+            f"{float(h):g}"
+            for h in (spec.hinge_heights or [])[:5]
+            if h not in (None, "", 0)
+        )
+
         engraving_data = spec.engraving_data or {}
         cnc_targets = spec.cnc_targets or {}
 
@@ -329,18 +334,14 @@ class DoorLabelGenerator:
                     'lock_name': lock_label,
                     'lock_height': spec.lock_height,
                     'hinge_name': hinge_label,
-                    'hinge_1': padded_hinges[0],
-                    'hinge_2': padded_hinges[1],
-                    'hinge_3': padded_hinges[2],
-                    'hinge_4': padded_hinges[3],
-                    'hinge_5': padded_hinges[4],
+                    'hinges_str': hinges_str,
                     'addons_summary': addons_summary,
                     'comment': comment,
                     'target_machine': target_machine,
                     'front_program_code': front_program_code,
                 }
-                draft['qr_payload'] = cls._build_qr_payload(
-                    machine=target_machine,
+                driver = MachineRegistry.get(target_machine)
+                ctx = cls._build_machine_context(
                     label_type=l_type,
                     draft=draft,
                     spec=spec,
@@ -360,6 +361,15 @@ class DoorLabelGenerator:
                     base_width_bottom_cm=leaf_w_bottom,
                     base_height_cm=leaf_h,
                 )
+                lock_label_suffixes = driver.resolve_lock_label_suffixes(ctx, family_code=family_code)
+                if lock_label_suffixes:
+                    base_lock_text = (draft['lock_name'] or '').strip()
+                    suffix_text = " ".join(lock_label_suffixes)
+                    draft['lock_name'] = (
+                        f"{base_lock_text} {suffix_text}" if base_lock_text else suffix_text
+                    )[:128]
+
+                draft['qr_payload'] = driver.build_qr_payload(ctx)
                 drafts.append(draft)
 
         return drafts
@@ -457,9 +467,8 @@ class DoorLabelGenerator:
         return raw_filename, rebate, routing_obj
 
     @classmethod
-    def _build_qr_payload(
+    def _build_machine_context(
             cls,
-            machine: str,
             label_type: int,
             draft: Dict[str, Any],
             spec,
@@ -472,8 +481,7 @@ class DoorLabelGenerator:
             base_width_cm: Optional[float] = None,
             base_width_bottom_cm: Optional[float] = None,
             base_height_cm: Optional[float] = None,
-    ) -> str:
-        driver = MachineRegistry.get(machine)
+    ) -> MachineContext:
         raw_thickness = float(spec.leaf_thickness or 0)
         thickness_mm = (
             cls._cm_to_mm(raw_thickness)
@@ -494,7 +502,7 @@ class DoorLabelGenerator:
             else None
         )
 
-        ctx = MachineContext(
+        return MachineContext(
             order_number=str(draft.get('order_number') or ''),
             item_mark=str(draft.get('item_mark') or '1'),
             label_type=int(label_type),
@@ -515,7 +523,6 @@ class DoorLabelGenerator:
             state=state,
             cache=cache,
         )
-        return driver.build_qr_payload(ctx)
 
     @staticmethod
     def _collect_active_machining_features(
@@ -606,9 +613,6 @@ class DoorLabelGenerator:
                 next((m for m in family_candidates if m.machining_feature_id is None), None)
                 or next((m for m in global_candidates if m.machining_feature_id is None), None)
         )
-        return macro, None
-
-        macro = next((m for m in candidates if m.machining_feature_id is None), None)
         return macro, None
 
     @staticmethod

@@ -46,7 +46,7 @@ class MachineContext:
     height_mm: float
     thickness_mm: float
     width_bottom_mm: Optional[float] = None
-    
+
     edge_type: str = 'STANDARD'
     rebate: bool = False
     cnc_program: str = ''
@@ -248,47 +248,56 @@ class BaseMachineDriver(ABC):
 
         return canonical
 
-    def resolve_lock_macro_name(
+    def _collect_lock_modifiers(
             self,
             ctx: MachineContext,
             customizer_entries: List[Tuple[Any, Any]],
             family_code: str = '',
-    ) -> str:
+    ) -> Tuple[List[str], List[str]]:
         """
-        Собирает итоговое имя макроса замка для станка:
-        база из HardwareMacroFile + отсортированные суффиксы от ручки (order=5),
+        Собирает в едином порядке (order) пары модификаторов замка:
+        (macro_suffixes, label_suffixes) от ручки (order=5),
         lock_suffix_by_param (order=10) и lock_suffix (order=50).
         """
-        lock_macro = ctx.macros.get('lock')
-        base_name = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
-        if not base_name:
-            return ''
-
-        collected: List[Tuple[int, int, str]] = []  # (order, seq, suffix)
+        collected: List[Tuple[int, int, str, str]] = []  # (order, seq, macro_suffix, label_suffix)
         seq = 0
 
-        def _append_suffix(raw_cfg, default_order: int) -> None:
+        def _append_modifier(raw_cfg, default_order: int, fallback_label: str = '') -> None:
             nonlocal seq
             if isinstance(raw_cfg, dict):
                 sfx = str(raw_cfg.get('suffix') or '').strip()
+                lbl = str(
+                    raw_cfg.get('label')
+                    or raw_cfg.get('label_suffix')
+                    or raw_cfg.get('verbose_name')
+                    or fallback_label
+                    or ''
+                ).strip()
                 order = int(raw_cfg.get('order', default_order))
             elif raw_cfg not in (None, ''):
                 sfx = str(raw_cfg).strip()
+                lbl = str(fallback_label or '').strip()
+                order = default_order
+            elif fallback_label:
+                sfx = ''
+                lbl = str(fallback_label).strip()
                 order = default_order
             else:
                 return
-            if sfx:
-                collected.append((order, seq, sfx))
+
+            if sfx or lbl:
+                collected.append((order, seq, sfx, lbl))
                 seq += 1
 
-        # 1. Суффикс от особой ручки (HardwareMacroFile.params)
+        # 1. Модификатор от особой ручки (HardwareMacroFile.params)
         handle_macro = ctx.macros.get('handle')
         if handle_macro and self._is_macro_enabled(handle_macro, family_code=family_code):
             h_order = self._get_param(handle_macro, 'lock_suffix_order', family_code=family_code)
             h_suffix = self._get_param(handle_macro, 'lock_suffix', family_code=family_code)
-            _append_suffix(h_suffix, int(h_order) if h_order is not None else 5)
+            h_label = self._get_param(handle_macro, 'lock_label_suffix', family_code=family_code, default='')
+            _append_modifier(h_suffix, int(h_order) if h_order is not None else 5, fallback_label=h_label)
 
-        # 2. Суффиксы от кастомизаторов и их параметров
+        # 2. Модификаторы от кастомизаторов и их параметров
         for cmf, gc in customizer_entries:
             if not self._is_macro_enabled(cmf, family_code=family_code):
                 continue
@@ -306,20 +315,62 @@ class BaseMachineDriver(ABC):
                         continue
                     found, matched = self._match_dict_key(options_map, val_str)
                     if found:
-                        _append_suffix(matched, param_base_order)
+                        _append_modifier(matched, param_base_order)
 
             raw_suffix = self._get_param(cmf, 'lock_suffix', family_code=family_code)
-            _append_suffix(raw_suffix, int(default_order) if default_order is not None else 50)
+            raw_label = self._get_param(cmf, 'lock_label_suffix', family_code=family_code, default='')
+            _append_modifier(raw_suffix, int(default_order) if default_order is not None else 50,
+                             fallback_label=raw_label)
 
         collected.sort(key=lambda item: (item[0], item[1]))
-        seen_suffixes: set[str] = set()
-        result = base_name
-        for _, _, sfx in collected:
-            if sfx not in seen_suffixes:
-                result += sfx
-                seen_suffixes.add(sfx)
-        return result
 
+        macro_suffixes: List[str] = []
+        label_suffixes: List[str] = []
+        seen_macro: set[str] = set()
+        seen_label: set[str] = set()
+
+        for _, _, sfx, lbl in collected:
+            if sfx and sfx not in seen_macro:
+                macro_suffixes.append(sfx)
+                seen_macro.add(sfx)
+            if lbl and lbl not in seen_label:
+                label_suffixes.append(lbl)
+                seen_label.add(lbl)
+
+        return macro_suffixes, label_suffixes
+
+    def resolve_lock_macro_name(
+            self,
+            ctx: MachineContext,
+            customizer_entries: List[Tuple[Any, Any]],
+            family_code: str = '',
+    ) -> str:
+        """Собирает итоговое имя макроса замка: база + отсортированные суффиксы."""
+        lock_macro = ctx.macros.get('lock')
+        base_name = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
+        if not base_name:
+            return ''
+
+        macro_suffixes, _ = self._collect_lock_modifiers(ctx, customizer_entries, family_code=family_code)
+        return base_name + "".join(macro_suffixes)
+
+    def resolve_lock_label_suffixes(
+            self,
+            ctx: MachineContext,
+            customizer_entries: Optional[List[Tuple[Any, Any]]] = None,
+            family_code: str = '',
+    ) -> List[str]:
+        """Возвращает упорядоченный список текстовых дополнений для надписи замка на наклейке."""
+        if not ctx.macros.get('lock'):
+            return []
+        entries = (
+            customizer_entries
+            if customizer_entries is not None
+            else self._collect_customizer_entries(ctx)
+        )
+        _, label_suffixes = self._collect_lock_modifiers(ctx, entries, family_code=family_code)
+        return label_suffixes
+    
     def resolve_customizer_value(
             self,
             ctx: MachineContext,
