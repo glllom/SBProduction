@@ -162,9 +162,9 @@ def send_csv_to_bartender(csv_bytes: bytes) -> Tuple[bool, str]:
     error_path = error_dir / csv_name
 
     try:
-        drop_dir.mkdir(parents=True, exist_ok=True)
-        done_dir.mkdir(parents=True, exist_ok=True)
-        error_dir.mkdir(parents=True, exist_ok=True)
+        for folder in (drop_dir, done_dir, error_dir):
+            if not folder.exists():
+                folder.mkdir(parents=True, exist_ok=True)
 
         with open(part_path, 'wb') as f:
             f.write(csv_bytes)
