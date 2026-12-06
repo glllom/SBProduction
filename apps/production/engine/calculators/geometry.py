@@ -4,6 +4,40 @@ from typing import Dict, Optional
 from .base import ItemRuntimeState
 
 
+def _ceil_tenth(val: float) -> float:
+    """Округляет вверх до десятых без артефактов float (92.15 -> 92.2, 92.2 -> 92.2)."""
+    return round(math.ceil(round(float(val) * 10.0, 6)) / 10.0, 1)
+
+
+def _calc_double_leaf_widths(
+        inner_width: float,
+        side_clearance: float,
+        overlap: float,
+        rebate: float,
+        par1: float,
+        par2: float,
+) -> tuple[float, float]:
+    """
+    Считает чистовую ширину активной (w1) и пассивной (w2) створок:
+      - w_net = inner_width - 2 * side_clearance
+      - total = w_net + overlap
+      - при par2 > 0: активная = ceil_0.1(par2 + rebate)
+      - иначе: активная = ceil_0.1((total + rebate) * par1)
+      - пассивная = total - активная
+    """
+    w_net = float(inner_width) - float(side_clearance)
+    total = w_net + float(overlap)
+
+    if par2 > 0:
+        w1 = _ceil_tenth(float(par2) + float(rebate))
+    else:
+        ratio = par1 if (0 < par1 < 1) else 0.5
+        w1 = _ceil_tenth((total + float(rebate)) * ratio)
+
+    w2 = round(total - w1, 2)
+    return w1, w2
+
+
 def round_press_dimension(val: float | int, allowance: float = 1.0) -> float:
     """Прибавляет технологический припуск и округляет вверх с шагом 0.5 см."""
     target = float(val) + float(allowance)
@@ -66,27 +100,24 @@ def calculate_geometry(state: ItemRuntimeState) -> None:
             panel_dict['width_bottom'] = round(inner_w_bottom - rules.leaf_side_clearance, 2)
         panels = [panel_dict]
     else:
-        w_net = spec.inner_width - 2 * rules.leaf_side_clearance
         par1 = state.double_door_par1
         par2 = state.double_door_par2
+        side_clearance = float(rules.leaf_side_clearance)
+        overlap = float(rules.double_leaf_overlap)
+        rebate = float(rules.rebate)
 
-        if par2 > 0:
-            w1 = par2 + 1.0
-        else:
-            if not (0 < par1 < 1):
-                par1 = 0.5
-            w1 = w_net * par1 + 1.0
-
-        w2 = w_net - w1 + rules.double_leaf_overlap
-        p1: Dict[str, Optional[float]] = {'width': round(w1, 2), 'height': round(h_panel, 2)}
-        p2: Dict[str, Optional[float]] = {'width': round(w2, 2), 'height': round(h_panel, 2)}
+        w1, w2 = _calc_double_leaf_widths(
+            spec.inner_width, side_clearance, overlap, rebate, par1, par2
+        )
+        p1: Dict[str, Optional[float]] = {'width': w1, 'height': round(h_panel, 2)}
+        p2: Dict[str, Optional[float]] = {'width': w2, 'height': round(h_panel, 2)}
 
         if inner_w_bottom is not None:
-            w_net_bottom = inner_w_bottom - 2 * rules.leaf_side_clearance
-            w1_b = (par2 + 1.0) if par2 > 0 else (w_net_bottom * par1 + 1.0)
-            w2_b = w_net_bottom - w1_b + rules.double_leaf_overlap
-            p1['width_bottom'] = round(w1_b, 2)
-            p2['width_bottom'] = round(w2_b, 2)
+            w1_b, w2_b = _calc_double_leaf_widths(
+                inner_w_bottom, side_clearance, overlap, rebate, par1, par2
+            )
+            p1['width_bottom'] = w1_b
+            p2['width_bottom'] = w2_b
 
         panels = [p1, p2]
 
@@ -97,7 +128,6 @@ def calculate_geometry(state: ItemRuntimeState) -> None:
     for p in panels:
         pw = max(float(p['width'] or 0), float(p.get('width_bottom') or 0))
         ph = float(p['height'] or 0)
-
 
         press_dims.append({
             'width': round_press_dimension(pw, rules.press_allowance),

@@ -39,6 +39,7 @@ class EngineeringRulesConfig(BaseModel):
     leaf_bottom_clearance: float = Field(default=1.0, ge=0)
     leaf_side_clearance: float = Field(default=0.7, ge=0)
     double_leaf_overlap: float = Field(default=0.7)
+    rebate: float = Field(default=0.0, ge=0)
     press_allowance: float = Field(default=1.0, ge=0)
 
     cut_coefficients: CutCoefficientsConfig = Field(default_factory=CutCoefficientsConfig)

@@ -91,6 +91,14 @@ class BaseCustomizerPlugin:
     ) -> None:
         """Вызывается перед расчётом фурнитуры и её высот (для условий подмены и переопределений)."""
 
+    def on_hardware(
+            self,
+            state: ItemRuntimeState,
+            gc: OrderItemsGroupCustomizer,
+            cache: OrderReferenceCache,
+    ) -> None:
+        """Вызывается сразу после calculate_hardware (нестандартные высоты/слоты фурнитуры)."""
+
     def on_routing(
             self,
             state: ItemRuntimeState,
