@@ -141,22 +141,7 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
                     item_id=resolved_mat.id,
                 )
             )
-        # Подбор формата листов (covering / base) под каждую створку в Фазе 2
-        elif state.phase != 'phase1' and slot_name in ('covering', 'base') and spec.panel_dimensions:
-            _append_sized_sheet_items(state, cache, bom_items, resolved_mat, label, slot_name, qty)
-        else:
-            bom_items.append(
-                SpecBOMItem(
-                    type='material',
-                    section=label,
-                    item_name=resolved_mat.name,
-                    sku=resolved_mat.sku or "",
-                    common_name=resolved_mat.common_name or None,
-                    quantity=qty,
-                    tag=slot_name,
-                    item_id=resolved_mat.id,
-                )
-            )
+        
     # 3. Базовая фурнитура из BOM (lock / hinge / additional)
     spec.lock_id = None
     spec.lock_name = "N/A"
