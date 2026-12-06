@@ -136,7 +136,7 @@
             }
 
             .lbl-order {
-                font-size: 58pt;
+                font-size: 64pt;
                 font-weight: 700;
                 line-height: 1;
                 white-space: nowrap;
@@ -145,7 +145,7 @@
             }
 
             .lbl-door {
-                font-size: 54pt;
+                font-size: 64pt;
                 font-weight: 700;
                 line-height: 1;
                 white-space: nowrap;
@@ -154,7 +154,7 @@
             }
 
             .lbl-client {
-                font-size: 45pt;
+                font-size: 64pt;
                 font-weight: 600;
                 line-height: 1;
                 white-space: nowrap;
@@ -211,7 +211,6 @@
     }
 
     function parseQrString(raw) {
-        // Формат сканера: "customer, 12345,3,..." -> { order: "12345", door: "3" }
         if (!raw.includes(',')) return null;
         const parts = raw.split(',').map(s => s.trim());
         if (parts.length >= 3 && parts[1] && parts[2]) {

@@ -4,5 +4,7 @@ seed.json
 __pycache__/
 *.py[cod]
 
-__pycache__/
-*.py[cod]
+# Accord CNC binaries and generated outputs
+apps/cnc_library/accord/Bin/
+apps/cnc_library/accord/_test_output/
+apps/cnc_library/accord/BC/
