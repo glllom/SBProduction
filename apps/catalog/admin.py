@@ -152,7 +152,7 @@ class HardwareAdmin(ModelAdmin):
                 ('name', 'sku'),
                 ('role', 'common_name'),
                 ('machining_feature', 'color'),
-                ('price', 'active'),
+                ('price', 'is_warehouse_item', 'active'),
                 'description',
             )
         }),
@@ -252,7 +252,7 @@ class CustomizerAdminForm(forms.ModelForm):
     plugin_code = forms.ChoiceField(
         label='פלאגין עיבוד (Plugin)',
         required=False,
-        help_text='פלאגינים רשומים אוטומטית מתוך apps/production/engine/plugins/',
+        help_text='בחרו פלאגין רק אם נדרש חישוב מיוחד (דלת כפולה, קנט עץ, הלבשות וכו׳). אחרת השאירו ריק.',
     )
 
     class Meta:

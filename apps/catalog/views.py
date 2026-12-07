@@ -10,7 +10,7 @@ from .serializers import (
     MaterialSerializer,
     ProductFamilySerializer,
     ProductModelSerializer,
-    CustomizerSerializer
+    CustomizerSerializer,
 )
 
 
@@ -68,7 +68,7 @@ class FrameColorViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ProductFamilyViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = ProductFamily.objects.all()
+    queryset = ProductFamily.objects.filter(active=True)
     serializer_class = ProductFamilySerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -108,30 +108,32 @@ class CustomizerViewSet(viewsets.ReadOnlyModelViewSet):
         product_family = self.request.query_params.get('product_family')
         product_type = self.request.query_params.get('product_type')
 
-        # Filter by hierarchy if provided
         if product_model or product_family or product_type:
             hierarchy_filter = models.Q(
                 product_models__isnull=True,
                 product_families__isnull=True,
-                product_types__isnull=True
+                product_types__isnull=True,
             )
             if product_model:
                 try:
-                    pm = ProductModel.objects.get(id=product_model)
-                    hierarchy_filter |= models.Q(product_models=pm)
+                    pm = ProductModel.objects.select_related('product_family').get(id=product_model)
+                    model_ids = [pm.id]
+                    if pm.parent_model_id:
+                        model_ids.append(pm.parent_model_id)
+                    hierarchy_filter |= models.Q(product_models__id__in=model_ids)
                     hierarchy_filter |= models.Q(product_families=pm.product_family)
                     hierarchy_filter |= models.Q(product_types=pm.product_family.product_type)
                 except ProductModel.DoesNotExist:
                     pass
             elif product_family:
-                hierarchy_filter |= models.Q(product_families_id=product_family)
+                hierarchy_filter |= models.Q(product_families__id=product_family)
                 try:
                     pf = ProductFamily.objects.get(id=product_family)
                     hierarchy_filter |= models.Q(product_types=pf.product_type)
                 except ProductFamily.DoesNotExist:
                     pass
             elif product_type:
-                hierarchy_filter |= models.Q(product_types_id=product_type)
+                hierarchy_filter |= models.Q(product_types__id=product_type)
 
             queryset = queryset.filter(hierarchy_filter).distinct()
 

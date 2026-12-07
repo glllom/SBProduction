@@ -134,6 +134,14 @@ class OrderSpecEngine:
 
         return order_spec
 
+    _STAGE_LABELS_HE = {
+        'geometry': 'גיאומטריה',
+        'bom': 'עץ מוצר (BOM)',
+        'hardware': 'פרזול וגבהים',
+        'routing': 'ניתוב ו-CNC',
+        'visuals': 'פאזל פרס',
+    }
+
     @staticmethod
     def _run_plugin_hook(
             hook_name: str,
@@ -143,10 +151,13 @@ class OrderSpecEngine:
     ) -> None:
         """Выполняет указанный хук (on_init, on_geometry, ...) у всех активных плагинов двери."""
         for plugin, gc in active_plugins:
+            hook = getattr(plugin, hook_name, None)
+            if not callable(hook):
+                continue
             try:
-                getattr(plugin, hook_name)(state, gc, cache)
+                hook(state, gc, cache)
             except Exception as exc:
-                state.add_error(f"Unexpected error in plugin '{plugin.code}' ({hook_name}): {exc}")
+                state.add_error(f"שגיאה בלתי צפויה בפלאגין '{plugin.code}' ({hook_name}): {exc}")
 
     @classmethod
     def _calculate_single_item(
@@ -182,7 +193,9 @@ class OrderSpecEngine:
             try:
                 stage_fn()
             except Exception as exc:
-                state.add_error(f"Unexpected error in {stage_name}: {exc}")
+                stage_he = cls._STAGE_LABELS_HE.get(stage_name, stage_name)
+                state.add_error(f"שגיאה בלתי צפויה בשלב {stage_he}: {exc}")
+
             if post_hook:
                 cls._run_plugin_hook(post_hook, active_plugins, state, cache)
 

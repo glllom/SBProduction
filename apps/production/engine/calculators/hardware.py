@@ -115,7 +115,7 @@ def _process_alignment_bucket(bucket: list) -> None:
 
 def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
-    for gc in state.find_customizers('LOCK'):
+    for gc in state.find_customizers({'LOCK', 'NO_LOCK', 'WITHOUT_LOCK'}):
         c = gc.customizer
         tag_val = (c.tag or '').upper()
         c_code = (c.code or '').upper()
@@ -123,13 +123,13 @@ def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
         if any(k in tag_val or k in c_code for k in ('NO_LOCK', 'WITHOUT_LOCK', 'NONE')):
             spec.lock_id = None
             spec.lock_name = 'ללא מנעול'
-            state.set_bom_hardware_slot('lock', 'Lock', None, cache)
+            state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
             return
 
         if c.hardware:
             spec.lock_id = c.hardware.id
             spec.lock_name = (c.hardware.common_name or '').strip() or c.hardware.name
-            state.set_bom_hardware_slot('lock', 'Lock', c.hardware, cache)
+            state.set_bom_hardware_slot('lock', 'מנעול', c.hardware, cache)
 
         for i in range(1, 6):
             label = (getattr(c, f'par{i}_label') or '').lower()
@@ -151,7 +151,7 @@ def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     ):
         spec.lock_id = None
         spec.lock_name = 'ללא מנעול'
-        state.set_bom_hardware_slot('lock', 'Lock', None, cache)
+        state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
 
 
 def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
@@ -203,7 +203,7 @@ def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> 
     if matched_lock and matched_lock.id != spec.lock_id:
         spec.lock_id = matched_lock.id
         spec.lock_name = (matched_lock.common_name or '').strip() or matched_lock.name
-        state.set_bom_hardware_slot('lock', 'Lock', matched_lock, cache)
+        state.set_bom_hardware_slot('lock', 'מנעול', matched_lock, cache)
 
 
 def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
@@ -228,7 +228,7 @@ def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 
 def _select_hinges(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
-    for gc in state.find_customizers('HINGE'):
+    for gc in state.find_customizers({'HINGE', 'NO_HINGES', 'WITHOUT_HINGES'}):
         c = gc.customizer
         tag_val = (c.tag or '').upper()
         c_code = (c.code or '').upper()
@@ -523,7 +523,7 @@ def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCa
             sub_lock = cache.find_hardware_variant(sub_lock, 'LOCK', state.lock_mode, match_color=False)
             spec.lock_id = sub_lock.id
             spec.lock_name = (sub_lock.common_name or '').strip() or sub_lock.name
-            state.set_bom_hardware_slot('lock', 'Lock', sub_lock, cache)
+            state.set_bom_hardware_slot('lock', 'מנעול', sub_lock, cache)
 
     # 2. Цилиндр (JSON substitutes имеет приоритет; если не задан — остаётся fallback через par1..3_value)
     if state.cylinder_hardware_id:

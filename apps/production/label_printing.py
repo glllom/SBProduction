@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
+import time
+import uuid
+from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from django.conf import settings
@@ -131,12 +135,6 @@ def build_labels_csv_bytes(labels: Iterable[DoorLabel]) -> bytes:
         writer.writerow([_format_csv_value(getattr(lbl, f.attname)) for f in fields])
 
     return buf.getvalue().encode('utf-8')
-
-
-import os
-import time
-import uuid
-from pathlib import Path
 
 
 def send_csv_to_bartender(csv_bytes: bytes) -> Tuple[bool, str]:

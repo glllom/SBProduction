@@ -30,7 +30,6 @@ DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite').lower()
 # SECURITY WARNING: keep the secret key used in production_old secret!
 SECRET_KEY = 'django-insecure-u%*obf81a+x=-(oa5s!&hud2((o_+z4$hncgzv8%ah_lkhs8@$'
 
-# SECURITY WARNING: don't run with debug turned on in production_old!
 DEBUG = True
 
 ALLOWED_HOSTS = ['*']
@@ -134,7 +133,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'he'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Jerusalem'
 
 USE_I18N = True
 
@@ -181,6 +180,11 @@ UNFOLD = {
             'icon': 'view_kanban',
             'title': 'מעקב תחנות',
             'link': reverse_lazy('production:station_tracking_dashboard'),
+        },
+        {
+            'icon': 'help',
+            'title': 'מדריך ועזרה',
+            'link': reverse_lazy('help-center'),
         },
     ],
     'COLORS': {
@@ -235,6 +239,12 @@ UNFOLD = {
                         'icon': 'view_kanban',
                         'link': reverse_lazy('production:station_tracking_dashboard'),
                     },
+                    {
+                        'title': 'מדריך ועזרה',
+                        'icon': 'help',
+                        'link': reverse_lazy('help-center'),
+                    },
+
                 ],
             },
             {

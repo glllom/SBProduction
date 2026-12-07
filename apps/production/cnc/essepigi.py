@@ -145,11 +145,19 @@ class EssepigiDriver(BaseMachineDriver):
             fields[10] = "1" if has_rebate else "2"
 
         # Field 11 - Direction
-        direction = str(getattr(ctx.spec, 'direction', '') or ctx.draft.get('direction') or '').upper()
         if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
             fields[11] = "0"
         else:
-            fields[11] = "0" if direction == 'L' else "1"
+            raw_dir = str(
+                getattr(ctx.spec, 'direction_code', '')
+                or getattr(ctx.spec, 'direction', '')
+                or ctx.draft.get('direction')
+                or ''
+            ).strip().upper()
+            is_left = raw_dir in ('L', 'LEFT', 'שמאל')
+            if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
+                is_left = not is_left
+            fields[11] = "0" if is_left else "1"
 
         # Field 12 - embedded "999"
         fields[12] = "999"
@@ -236,20 +244,20 @@ class EssepigiDriver(BaseMachineDriver):
                 slot = int(raw_slot)
             except (ValueError, TypeError):
                 if ctx.state:
-                    ctx.state.add_error(f"Essepigi: некорректный слот '{raw_slot}' для макроса '{fname}'")
+                    ctx.state.add_error(f"Essepigi: סלוט לא תקין '{raw_slot}' עבור מאקרו '{fname}'")
                 continue
 
             if slot not in self.VALID_CUSTOMIZER_SLOTS:
                 if ctx.state:
-                    ctx.state.add_error(f"Essepigi: недопустимый слот {slot} для макроса '{fname}'")
+                    ctx.state.add_error(f"Essepigi: סלוט לא מותר {slot} עבור מאקרו '{fname}' (מותר 2–10)")
                 continue
 
             field_idx = self.SLOT_FIELD_OFFSET + slot
             if fields[field_idx] != "0":
                 if ctx.state:
                     ctx.state.add_error(
-                        f"Essepigi: конфликт слота Machining {slot} "
-                        f"('{fields[field_idx]}' и '{fname}')"
+                        f"Essepigi: התנגשות בסלוט Machining {slot} "
+                        f"('{fields[field_idx]}' ו-'{fname}')"
                     )
                 continue
 
@@ -272,5 +280,5 @@ class EssepigiDriver(BaseMachineDriver):
 
             if not placed and ctx.state:
                 ctx.state.add_error(
-                    f"Essepigi: нет свободных слотов (Machining 2–6) для макроса '{fname}'"
+                    f"Essepigi: אין סלוטים פנויים (Machining 2–6) עבור מאקרו '{fname}'"
                 )

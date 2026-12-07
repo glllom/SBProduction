@@ -168,8 +168,9 @@ class TechnicalSpecService:
 
         items = cls.get_rich_order_items(order_id=order.id, batch_number=batch_number)
         if not items:
+            batch_suffix = f" (אצווה {batch_number})" if batch_number is not None else ""
             raise OrderValidationError(
-                f"Нет активных позиций для формирования спецификации (batch={batch_number})."
+                f"אין פריטים פעילים ליצירת מפרט{batch_suffix}."
             )
 
         with transaction.atomic():
@@ -186,12 +187,12 @@ class TechnicalSpecService:
             for b_items in spec_obj.batches.values():
                 for it in b_items:
                     if it.errors:
-                        mark_label = f"Item {it.mark}" if it.mark else f"Item #{it.item_id}"
+                        mark_label = f"דלת מס' {it.mark}" if it.mark else f"פריט #{it.item_id}"
                         errors.extend(f"{mark_label}: {err}" for err in it.errors)
 
             if errors:
                 raise OrderValidationError(
-                    f"Ошибки при расчете спецификации: {'; '.join(errors)}",
+                    f"שגיאות בחישוב המפרט: {'; '.join(errors)}",
                     errors=errors,
                 )
 

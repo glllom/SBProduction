@@ -210,7 +210,7 @@ class BaseMachineDriver(ABC):
         m = _PAR_NAME_RE.match(str(par_name or '').strip())
         if not m:
             if ctx.state:
-                ctx.state.add_error(f"{self.code}: некорректное имя параметра '{par_name}'")
+                ctx.state.add_error(f"{self.code}: שם פרמטר לא תקין '{par_name}'")
             return None
 
         par_num = int(m.group(1))
@@ -221,7 +221,7 @@ class BaseMachineDriver(ABC):
         if not options:
             if ctx.state:
                 ctx.state.add_error(
-                    f"{self.code}: параметр {par_name} в '{cust_label}' не имеет списка выбора"
+                    f"{self.code}: לפרמטר {par_name} ב-'{cust_label}' אין רשימת בחירה סגורה"
                 )
             return None
 
@@ -233,7 +233,7 @@ class BaseMachineDriver(ABC):
         if not val_str:
             if required and ctx.state:
                 ctx.state.add_error(
-                    f"{self.code}: не выбрано значение {par_name} для '{cust_label}' (дверь {ctx.item_mark})"
+                    f"{self.code}: לא נבחר ערך ב-{par_name} עבור '{cust_label}' (דלת מס' {ctx.item_mark})"
                 )
             return None
 
@@ -242,7 +242,7 @@ class BaseMachineDriver(ABC):
         if canonical is None:
             if ctx.state:
                 ctx.state.add_error(
-                    f"{self.code}: недопустимое значение '{val_str}' для {par_name} в '{cust_label}'"
+                    f"{self.code}: ערך לא חוקי '{val_str}' עבור {par_name} ב-'{cust_label}'"
                 )
             return None
 
@@ -370,7 +370,7 @@ class BaseMachineDriver(ABC):
         )
         _, label_suffixes = self._collect_lock_modifiers(ctx, entries, family_code=family_code)
         return label_suffixes
-    
+
     def resolve_customizer_value(
             self,
             ctx: MachineContext,
@@ -404,14 +404,14 @@ class BaseMachineDriver(ABC):
                     if not found or mapped in (None, ''):
                         if ctx.state:
                             ctx.state.add_error(
-                                f"{self.code}: нет кода ЧПУ для {par_name}='{val_str}' в '{cust_label}'"
+                                f"{self.code}: חסר קוד CNC עבור {par_name}='{val_str}' ב-'{cust_label}'"
                             )
                         return None, True
                     chunks.append(str(mapped).strip())
                 else:
                     if ctx.state:
                         ctx.state.add_error(
-                            f"{self.code}: некорректный param_map.{par_name} в '{cust_label}'"
+                            f"{self.code}: הגדרה לא תקינה ב-param_map.{par_name} עבור '{cust_label}'"
                         )
                     return None, True
 

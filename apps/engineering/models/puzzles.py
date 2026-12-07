@@ -66,8 +66,13 @@ class PuzzleBlockPrototype(models.Model):
 class PuzzlePreset(models.Model):
     name = models.CharField(max_length=100, unique=True, verbose_name="שם פריסט")
     description = models.TextField(blank=True, verbose_name="תיאור")
-    blocks_config = models.JSONField(default=list, blank=True, verbose_name="הגדרת בלוקים")
-
+    blocks_config = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="הגדרת בלוקים",
+        help_text="מומלץ לערוך דרך סטודיו הפאזל הוויזואלי (קישור 'פתח בעורך' בטבלת הפריסטים).",
+    )
+    
     class Meta:
         db_table = 'production_puzzlepreset'
         verbose_name = "פריסט צומת (פיקטוגרמה)"

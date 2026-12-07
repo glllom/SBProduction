@@ -270,8 +270,9 @@ class Hardware(SubstitutesMixin, models.Model):
     is_warehouse_item = models.BooleanField(
         'ניפוק מהמחסן',
         default=True,
-        help_text='',
+        help_text='האם פריט זה מופיע בתעודת הניפוק של המחסן',
     )
+
     active = models.BooleanField('פעיל', default=True)
     product_types = models.ManyToManyField(
         ProductType,
@@ -409,8 +410,14 @@ class Material(SubstitutesMixin, models.Model):
     thickness = models.DecimalField('עובי, ס"מ', max_digits=5, decimal_places=2, null=True, blank=True)
     length = models.DecimalField('אורך סטנדרטי, ס"מ', max_digits=7, decimal_places=2, null=True, blank=True)
     width = models.DecimalField('רוחב סטנדרטי, ס"מ', max_digits=7, decimal_places=2, null=True, blank=True)
-    color = models.ForeignKey(Color, on_delete=models.SET_NULL, null=True, blank=True, related_name='materials')
-
+    color = models.ForeignKey(
+        Color,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='materials',
+        verbose_name='גוון / צבע',
+    )
     price_per_unit = models.DecimalField('מחיר ליחידה', max_digits=10, decimal_places=2, default=0)
     unit_of_measure = models.CharField('יחידת מידה', max_length=20, default='pcs')
 
@@ -608,7 +615,7 @@ class Customizer(models.Model):
         max_length=100,
         db_index=True,
         verbose_name="תג / אלגוריתם",
-        help_text="מזהה אסטרטגיית עיבוד בקוד",
+        help_text="תגיות מופרדות בפסיקים לקביעת דוחות, מדבקות ותנאי החלפה (למשל: ON_LABEL, DOORS_REPORT, FRAMES_REPORT, DOOR_CLOSER).",
     )
     plugin_code = models.CharField(
         max_length=64,
@@ -616,14 +623,14 @@ class Customizer(models.Model):
         default='',
         db_index=True,
         verbose_name="פלאגין עיבוד (Plugin)",
-        help_text="מזהה פלאגין מתוך apps/production/engine/plugins (ריק = לוגיקה סטנדרטית)",
+        help_text="לוגיקה מיוחדת לקסטומייזר (השאירו ריק עבור התנהגות רגילה של המערכת).",
     )
 
     bom_overrides = models.JSONField(
         default=dict,
         blank=True,
         verbose_name="דריסות BOM",
-        help_text='JSON: {"filling": "SKU_OR_ID", "panel_frame": "SKU_OR_ID", "filling_preset": "ID_OR_NAME", "covering": ""}'
+        help_text='JSON בפורמט: {"materials": {"filling": "SKU", "covering": ""}, "pictograms": {"filling_preset": "שם פריסט"}}. מחרוזת ריקה "" מסירה את החומר.',
     )
 
     # --- Parameters 1..5 (Labels, Required Flags, Default Values, Hints) ---
@@ -867,7 +874,6 @@ class Customizer(models.Model):
             for field_name, field_skus in field_to_skus.items():
                 invalid_skus = [sku for sku in field_skus if sku not in existing_skus]
                 if invalid_skus:
-                    errors[field_name] = f"מקטי חומרה לא תקינים: {', '.join(invalid_skus)}"
-
+                    errors[field_name] = f'מק"טי פרזול לא נמצאו בקטלוג: {", ".join(invalid_skus)}'
         if errors:
             raise ValidationError(errors)

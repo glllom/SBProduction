@@ -18,7 +18,12 @@ class ProductionStation(models.Model):
     name = models.CharField('שם התחנה', max_length=255, unique=True)
     code = models.CharField('קוד תחנה', max_length=50, blank=False, unique=True)
     label = models.CharField('תווית לכפתור', max_length=100, blank=True, help_text='הטקסט שיופיע על הכפתור')
-    hint = models.CharField('רמז/תיאור קצר', max_length=255, blank=True, help_text='יופיע כ-tooltip')
+    hint = models.CharField(
+        'רמז/תיאור קצר',
+        max_length=255,
+        blank=True,
+        help_text='יופיע כחלונית עזרה במעבר עכבר על הכפתור',
+    )
     description = models.TextField('תיאור מפורט', blank=True)
     order = models.PositiveIntegerField('סדר תצוגה', default=0, db_index=True)
 
@@ -50,9 +55,9 @@ class ProductionStation(models.Model):
         max_length=64,
         blank=True,
         default='',
-        help_text='מזהה מודול הדו"ח מתוך apps/production/reports (ריק = ברירת מחדל גנרית לפי תבנית)',
+        help_text='מודול עיבוד לדו"ח התחנה (השאירו ריק לדו"ח טבלאי רגיל לפי תבנית)',
     )
-
+    
     template_name = models.CharField('שם תבנית HTML', max_length=255, blank=True,
                                      help_text='נתיב לקובץ ה-html של הדו"ח')
     is_phase1 = models.BooleanField('שלב א', default=False, help_text='האם תחנה זו שייכת לשלב א (ייצור מקדים/משקופים)')

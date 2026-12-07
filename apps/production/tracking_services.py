@@ -227,7 +227,7 @@ class StationTrackingService:
         """
         station = ProductionStation.objects.filter(code__iexact=station_code).first()
         if not station:
-            return False, f"Станция '{station_code}' не найдена в системе.", {}
+            return False, f"התחנה '{station_code}' לא נמצאה במערכת.", {}
 
         filter_kwargs: Dict[str, Any] = {
             'item__group__order__order_number': order_number,
@@ -246,11 +246,11 @@ class StationTrackingService:
             completed_filter['status'] = StationStatus.COMPLETED
 
             already_done = ItemStationProgress.objects.filter(**completed_filter).exists()
-            batch_label = f" (батч #{batch_number})" if batch_number else ""
+            batch_label = f" (מנה #{batch_number})" if batch_number else ""
 
             if already_done:
-                return False, f"Заказ {order_number}{batch_label} на участке {station.code} уже закрыт.", {}
-            return False, f"В заказе {order_number}{batch_label} нет открытых позиций для участка {station.code}.", {}
+                return False, f"הזמנה {order_number}{batch_label} כבר נסגרה בתחנת {station.name}.", {}
+            return False, f"בהזמנה {order_number}{batch_label} אין פריטים פתוחים עבור תחנת {station.name}.", {}
 
         now = timezone.now()
         pending_qs.update(
@@ -260,8 +260,8 @@ class StationTrackingService:
             source=source
         )
 
-        batch_str = f"батч #{batch_number}" if batch_number else "все батчи"
-        msg = f"Заказ {order_number} ({batch_str}) закрыт на участке {station.code}: {count} поз."
+        batch_str = f"מנה #{batch_number}" if batch_number else "כל המנות"
+        msg = f"הזמנה {order_number} ({batch_str}) נסגרה בתחנת {station.name}: {count} יח'."
         payload = {
             'order_number': order_number,
             'station_code': station.code,
@@ -284,7 +284,7 @@ class StationTrackingService:
         """
         station = ProductionStation.objects.filter(code__iexact=station_code).first()
         if not station:
-            return False, f"Станция '{station_code}' не найдена.", {}
+            return False, f"התחנה '{station_code}' לא נמצאה במערכת.", {}
 
         progress = ItemStationProgress.objects.filter(
             item__group__order__order_number=order_number,
@@ -294,10 +294,10 @@ class StationTrackingService:
         ).first()
 
         if not progress:
-            return False, f"Позиция {order_number} поз. {item_mark} на участке {station.code} не найдена или уже закрыта.", {}
+            return False, f"דלת מס' {item_mark} בהזמנה {order_number} בתחנת {station.name} לא נמצאה או שכבר נסגרה.", {}
 
         progress.mark_completed(user=user, source=source)
-        msg = f"Позиция {order_number} #{item_mark} закрыта на участке {station.code}."
+        msg = f"דלת מס' {item_mark} בהזמנה {order_number} נסגרה בתחנת {station.name}."
         payload = {
             'order_number': order_number,
             'item_mark': item_mark,

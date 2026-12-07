@@ -217,7 +217,7 @@ class PerimeterRoutingFile(MachineParamsMixin):
         'catalog.ProductFamily',
         blank=True,
         related_name='perimeter_routings',
-        verbose_name='משפחת מוצרים',
+        verbose_name='דגמי דלתות',
     )
 
     class Meta:
@@ -257,7 +257,7 @@ class HardwareMacroFile(MachineParamsMixin):
         'catalog.ProductFamily',
         blank=True,
         related_name='hardware_macro_files',
-        verbose_name='משפחות דלתות',
+        verbose_name='דגמי דלתות',
     )
 
     class Meta:

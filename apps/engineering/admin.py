@@ -194,12 +194,12 @@ class ProductionStationAdminForm(forms.ModelForm):
     target_machine = forms.ChoiceField(
         label='מכונת CNC משויכת',
         required=False,
-        help_text='דרייברים רשומים אוטומטית מתוך apps/production/cnc/',
+        help_text='בחרו את מכונת ה-CNC המשויכת לתחנה (אם נדרש ייצור קוד QR או קבצי מכונה).',
     )
     report_handler = forms.ChoiceField(
         label='מודול דו"ח (Handler)',
         required=False,
-        help_text='מודולי דוחות רשומים אוטומטית מתוך apps/production/reports/',
+        help_text='לוגיקת עיבוד לדו"ח התחנה (השאירו ריק לדו"ח טבלאי רגיל לפי תבנית).',
     )
 
     class Meta:
@@ -297,6 +297,7 @@ class CustomizerPuzzleMappingInline(TabularInline):
 class PuzzlePresetAdmin(ModelAdmin):
     list_display = ('name', 'description', 'open_in_studio')
     search_fields = ('name', 'description')
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
     inlines = [CustomizerPuzzleMappingInline]
 
@@ -320,6 +321,7 @@ class PerimeterRoutingFileAdmin(ModelAdmin):
     list_filter = ('rebate', 'doors')
     search_fields = ('file_name', 'description', 'doors__name')
     filter_horizontal = ('doors',)
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related('doors')
@@ -327,7 +329,7 @@ class PerimeterRoutingFileAdmin(ModelAdmin):
     def display_doors(self, obj):
         return ", ".join(d.name for d in obj.doors.all()) or '-'
 
-    display_doors.short_description = 'משפחות דלתות'
+    display_doors.short_description = 'דגמי דלתות'
 
 
 @admin.register(HardwareMacroFile)
@@ -348,9 +350,7 @@ class HardwareMacroFileAdmin(ModelAdmin):
         ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'params', 'description')}),
         ('שיוך לפרזול ודגמים', {'fields': ('hardware', 'door_families')}),
     )
-    formfield_overrides = {
-        models.JSONField: {'widget': JSONEditorWidget},
-    }
+    formfield_overrides = JSON_FORMFIELD_OVERRIDES
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('machining_feature').prefetch_related('hardware',

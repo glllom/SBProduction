@@ -23,9 +23,9 @@ from .spec_gateway import TechnicalSpecService
 
 class ValidationType(models.TextChoices):
     """Режимы валидации заказа в зависимости от этапа производства."""
-    PARTIAL = 'PARTIAL', 'Partial validation (Phase A)'
-    FULL = 'FULL', 'Full validation (Phase B / Full production)'
-    COMPLETION = 'COMPLETION', 'Completion validation (Unfinished groups only)'
+    PARTIAL = 'PARTIAL', 'בדיקה חלקית (שלב א׳)'
+    FULL = 'FULL', 'בדיקה מלאה (שלב ב׳ / ייצור מלא)'
+    COMPLETION = 'COMPLETION', 'בדיקת השלמה (קבוצות שטרם הושלמו)'
 
 
 @dataclass
@@ -41,7 +41,7 @@ class ValidationResult:
     def raise_if_invalid(self) -> None:
         if not self.is_valid:
             error_details = "; ".join(self.errors)
-            raise ValueError(f"Data validation error ({self.validation_type}): {error_details}")
+            raise ValueError(f"שגיאת אימות נתונים ({self.validation_type}): {error_details}")
 
 
 class OrderValidationService:
