@@ -509,7 +509,7 @@
             viewBox: `0 0 ${width} ${height}`,
             width,
             height,
-            class: 'flex-shrink-0 rounded border',
+            class: 'flex-shrink-0 border',
         });
         if (proto.fill_type === 'PATTERN' && proto.pattern_id) {
             svg.appendChild(svgEl('rect', {x: 0, y: 0, width, height, fill: proto.fill_color, opacity: proto.opacity}));
@@ -1160,7 +1160,7 @@
 
             card.append(mainCol, sideCol);
 
-            
+
             card.addEventListener('click', () => {
                 if (p.id !== state.currentPresetId && !confirmDiscardIfDirty()) return;
                 loadPresetById(p.id);
