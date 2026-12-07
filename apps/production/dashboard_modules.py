@@ -12,10 +12,11 @@ import csv
 import io
 from collections import Counter, defaultdict
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, DecimalField, Q, Sum, Value
 from django.db.models.functions import Coalesce, TruncMonth
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -57,19 +58,9 @@ def _order_detail_url(order_id: int) -> str:
 
 
 def _order_warehouse_url(order_id: int, slip_id: int | None = None) -> str:
-    base = _safe_reverse(
-        (
-            'production:order-warehouse',
-            'production:warehouse-slip',
-            'production:warehouse_packing_slip',
-            'order-warehouse',
-        ),
-        args=[order_id],
-        fallback=_order_detail_url(order_id),
-    )
-    if slip_id and 'order' not in base.rstrip('/').split('/')[-1:]:
-        sep = '&' if '?' in base else '?'
-        return f'{base}{sep}slip={slip_id}'
+    base = reverse('production:order-warehouse-setup', args=[order_id])
+    if slip_id:
+        return f'{base}?slip={slip_id}'
     return base
 
 
@@ -507,7 +498,11 @@ def warehouse_hub_view(request):
     demand_rows_raw = (
         demand_qs.values('category', 'sku', 'name', 'color_name', 'is_color_required')
         .annotate(
-            total_qty=Coalesce(Sum('quantity'), 0),
+            total_qty=Coalesce(
+                Sum('quantity'),
+                Value(Decimal('0.0')),
+                output_field=DecimalField(),
+            ),
             orders_count=Count('order_id', distinct=True),
         )
         .order_by('category', '-total_qty', 'name')
