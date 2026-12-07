@@ -89,7 +89,7 @@
                             <a href="/"><i class="bi bi-speedometer2"></i><span>לוח בקרה</span></a>
                         </li>
                         <div class="nav-section-title">תפעול וייצור</div>
-                        <li class="{% if 'order' in request.path and 'catalog' not in request.path %}active{% endif %}">
+                        <li class="{% if 'order' in request.path and 'catalog' not in request.path and 'tracking' not in request.path %}active{% endif %}">
                             <a href="{% url 'order-list' %}"><i class="bi bi-cart3"></i><span>הזמנות</span></a>
                         </li>
                         <li class="{% if 'tracking' in request.path and 'tracking/orders' not in request.path %}active{% endif %}">
@@ -100,6 +100,12 @@
                         <li class="{% if 'tracking/orders' in request.path %}active{% endif %}">
                             <a href="{% url 'production:order-tracking-list' %}">
                                 <i class="bi bi-search"></i><span>מעקב לפי הזמנה</span>
+                            </a>
+                        </li>
+                        <div class="nav-section-title">תמיכה והדרכה</div>
+                        <li class="{% if '/help' in request.path %}active{% endif %}">
+                            <a href="{% url 'help-center' %}">
+                                <i class="bi bi-question-circle"></i><span>מדריך ועזרה</span>
                             </a>
                         </li>
                         {% if user.is_staff %}
@@ -238,7 +244,7 @@
                                         <button type="button"
                                                 class="btn-close ms-2 me-auto"
                                                 data-bs-dismiss="toast"
-                                                aria-label="Close"></button>
+                                                aria-label="סגור"></button>
                                     </div>
                                 </div>
                             {% endif %}
@@ -611,6 +617,26 @@
         let activeResolver = null;
         let resolvedValue = false;
 
+        confirmModalEl.addEventListener('show.bs.modal', function () {
+            setTimeout(function () {
+                const backdrops = document.querySelectorAll('.modal-backdrop');
+                if (backdrops.length > 1) {
+                    backdrops[backdrops.length - 1].style.zIndex = '1075';
+                }
+            }, 0);
+        });
+
+        confirmModalEl.addEventListener('hidden.bs.modal', function () {
+            if (document.querySelector('.modal.show')) {
+                document.body.classList.add('modal-open');
+            }
+            if (activeResolver) {
+                const fn = activeResolver;
+                activeResolver = null;
+                fn(resolvedValue);
+            }
+        });
+
         window.sbConfirm = function (options = {}) {
             const cfg = typeof options === 'string' ? {message: options} : options;
             const variantKey = VARIANTS[cfg.variant] ? cfg.variant : 'warning';
@@ -636,25 +662,6 @@
             resolvedValue = false;
             confirmModal.show();
 
-            confirmModalEl.addEventListener('show.bs.modal', function () {
-                setTimeout(function () {
-                    const backdrops = document.querySelectorAll('.modal-backdrop');
-                    if (backdrops.length > 1) {
-                        backdrops[backdrops.length - 1].style.zIndex = '1075';
-                    }
-                }, 0);
-            });
-
-            confirmModalEl.addEventListener('hidden.bs.modal', function () {
-                if (document.querySelector('.modal.show')) {
-                    document.body.classList.add('modal-open');
-                }
-                if (activeResolver) {
-                    const fn = activeResolver;
-                    activeResolver = null;
-                    fn(resolvedValue);
-                }
-            });
             return new Promise(resolve => {
                 activeResolver = resolve;
             });
@@ -674,7 +681,7 @@
             resolvedValue = true;
             confirmModal.hide();
         });
-
+        
         confirmModalEl.addEventListener('hidden.bs.modal', function () {
             if (activeResolver) {
                 const fn = activeResolver;

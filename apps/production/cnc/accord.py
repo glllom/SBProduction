@@ -70,7 +70,7 @@ class _BaseAccordDriver(BaseMachineDriver):
 
             if any(ch.isspace() or ch == '=' for ch in key):
                 if ctx.state:
-                    ctx.state.add_error(f"{self.code}: некорректное имя параметра '{key}' (пробелы и '=' запрещены)")
+                    ctx.state.add_error(f"{self.code}: שם פרמטר לא תקין '{key}' (רווחים ו-'=' אסורים)")
                 continue
 
             resolved_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
@@ -83,14 +83,14 @@ class _BaseAccordDriver(BaseMachineDriver):
 
             if any(ch.isspace() for ch in val_str):
                 if ctx.state:
-                    ctx.state.add_error(f"{self.code}: значение '{val_str}' для '{key}' содержит пробелы")
+                    ctx.state.add_error(f"{self.code}: הערך '{val_str}' עבור '{key}' מכיל רווחים")
                 continue
 
             key_norm = key.lower()
             if key_norm in seen_keys:
                 if ctx.state:
                     ctx.state.add_error(
-                        f"{self.code}: конфликт дублирующегося параметра '{key}' (дверь {ctx.item_mark})"
+                        f"{self.code}: התנגשות בפרמטר כפול '{key}' (דלת מס' {ctx.item_mark})"
                     )
                 continue
 
@@ -118,7 +118,6 @@ class _BaseAccordDriver(BaseMachineDriver):
                 and round(float(ctx.width_bottom_mm), 2) != round(float(ctx.width_mm or 0), 2)
         ):
             dimensions.append(f"bDY={_fmt(ctx.width_bottom_mm)}")
-
 
         # 3. Параметры замка, петель, гравировки и кастомизаторов
         is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING

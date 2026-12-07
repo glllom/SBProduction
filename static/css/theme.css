@@ -144,6 +144,8 @@
 
 
     --bs-font-sans-serif: 'Heebo', 'Rubik', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+    --sb-text-muted: #4d625e;
 }
 
 html {

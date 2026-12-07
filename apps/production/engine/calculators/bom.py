@@ -74,6 +74,24 @@ def apply_bom_substitutes(
         state.effective_bom = patched
 
 
+def _apply_customizer_material_substitutes(
+        state: ItemRuntimeState,
+        cache: OrderReferenceCache,
+) -> None:
+    """Автоматически применяет Material.substitutes по всем тегам активных кастомизаторов группы."""
+    if not state.effective_bom or not state.customizers:
+        return
+
+    seen_tags = set()
+    for gc in state.customizers:
+        tag_str = (gc.customizer.tag or '').strip()
+        for token in tag_str.replace(',', ' ').split():
+            clean = token.strip().lower()
+            if clean and clean not in seen_tags:
+                seen_tags.add(clean)
+                apply_bom_substitutes(state, cache, clean)
+
+
 def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     if not state.product or not state.effective_bom:
         return
@@ -141,7 +159,7 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
                     item_id=resolved_mat.id,
                 )
             )
-        
+
     # 3. Базовая фурнитура из BOM (lock / hinge / additional)
     spec.lock_id = None
     spec.lock_name = "N/A"
@@ -375,7 +393,7 @@ def _append_sized_sheet_items(
             )
         )
         if not suitable:
-            state.add_error(f"No suitable sheet found for {label}{suffix}")
+            state.add_error(f"לא נמצא לוח מתאים עבור {label}{suffix}")
 
 
 def _round_to_nearest_even_up(val: float) -> float:

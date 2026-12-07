@@ -104,8 +104,8 @@ class Order(models.Model):
 
     is_frames_to_paint = models.BooleanField(default=False, verbose_name="לצבוע משקופים?")
     is_door_inside_different_color = models.BooleanField(default=False, verbose_name="צד שני צבע אחר")
-    color_panel_outside = models.CharField(max_length=100, blank=True, null=True, verbose_name="צבע כנף בחוץ ")
-    color_panel_inside = models.CharField(max_length=100, blank=True, null=True, verbose_name="צבע כנף בפנים ")
+    color_panel_outside = models.CharField(max_length=100, blank=True, null=True, verbose_name="צבע כנף בחוץ")
+    color_panel_inside = models.CharField(max_length=100, blank=True, null=True, verbose_name="צבע כנף בפנים")
     color_frames = models.CharField(max_length=100, blank=True, null=True, verbose_name="צבע משקופים")
 
     comments = models.TextField(blank=True, null=True, verbose_name="הערות")
@@ -118,6 +118,7 @@ class Order(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="נוצר במערכת")
     current_batch = models.PositiveSmallIntegerField(
         default=1,
+        verbose_name="מספר מנה נוכחית",
         help_text="מספר המנה האחרונה של הייצור ששוחררה",
     )
 
@@ -265,8 +266,10 @@ class OrderItemsGroup(models.Model):
     batch_number = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
+        verbose_name="מספר מנה",
         help_text="מספר גל השחרור של ההזמנה (1 להזמנה הראשונית, 2 ומעלה לתוספות)",
     )
+
     order = models.ForeignKey("Order", on_delete=models.CASCADE, related_name="groups", verbose_name="הזמנה")
     production_state = models.CharField(
         max_length=20,
@@ -277,9 +280,10 @@ class OrderItemsGroup(models.Model):
     )
     batch_date = models.DateField(
         null=True, blank=True,
-        verbose_name="תאריך ירידה לייצור (באץ')",
+        verbose_name="תאריך ירידה לייצור (מנה)",
         help_text="תאריך הכניסה של הקבוצה לייצור, נקבע בעת השחרור ואינו משתנה",
     )
+
     quantity = models.PositiveIntegerField(
         default=1,
         verbose_name="כמות בקבוצה",
@@ -326,7 +330,7 @@ class OrderItemsGroup(models.Model):
     is_special_detail = models.BooleanField(
         default=False,
         verbose_name="פרט מיוחד",
-        help_text="מעביר את מדבקות ה-CNC למצב עבודה של פרט מיוחד",
+        help_text="מעביר את מדבקה 2 (פרזול) למצב עבודה של פרט מיוחד (Accord פרויקט ידני)",
     )
 
     has_handle = models.BooleanField('כולל ידית', default=True, editable=False)
@@ -702,7 +706,7 @@ class OrderItem(models.Model):
         for field in decimal_fields:
             val = getattr(self, field)
             if val is not None:
-                setattr(self, field, math.floor(float(val) * 10) / 10.0)
+                setattr(self, field, math.floor(round(float(val) * 10.0, 6)) / 10.0)
         super().save(*args, **kwargs)
 
 
@@ -908,8 +912,8 @@ class OrderWarehouseItem(models.Model):
     is_color_required = models.BooleanField(default=False, verbose_name='חובת בחירת גוון')
     quantity = models.DecimalField(max_digits=8, decimal_places=1, default=1, verbose_name='כמות')
     comment = models.CharField(max_length=255, blank=True, default='', verbose_name='הערה לפריט')
-    sort_order = models.PositiveIntegerField(default=0)
-
+    sort_order = models.PositiveIntegerField(default=0, verbose_name='סדר מיון')
+    
     class Meta:
         db_table = 'order_warehouse_items'
         ordering = ['category', 'sort_order', 'id']

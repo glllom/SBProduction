@@ -12,6 +12,7 @@ from apps.orders.models import (
     OrderWarehouseSlip,
 )
 from apps.production.engine import OrderSpecEngine
+from apps.production.engine.cache import OrderReferenceCache
 
 
 class WarehousePackingSlipService:
@@ -242,24 +243,9 @@ class WarehousePackingSlipService:
             if not getattr(hw, 'is_warehouse_item', True):
                 return
 
-            # Фильтрация по применимости к типу, семейству и модели двери
+            # Фильтрация по применимости к типу, семейству и модели двери (с учётом parent_model)
             if group and group.product:
-                prod = group.product
-                fam = getattr(prod, 'product_family', None)
-                prod_type_id = getattr(prod, 'product_type_id', None) or getattr(fam, 'product_type_id', None)
-                prod_fam_id = getattr(prod, 'product_family_id', None)
-                prod_model_id = getattr(prod, 'product_model_id', None) or getattr(prod, 'model_id', None)
-
-                allowed_types = {t.id for t in hw.product_types.all()}
-                if allowed_types and prod_type_id not in allowed_types:
-                    return
-
-                allowed_families = {f.id for f in hw.product_families.all()}
-                if allowed_families and prod_fam_id not in allowed_families:
-                    return
-
-                allowed_models = {m.id for m in hw.product_models.all()}
-                if allowed_models and prod_model_id not in allowed_models:
+                if not OrderReferenceCache.is_hardware_compatible(hw, group.product):
                     return
 
             if visited is None:

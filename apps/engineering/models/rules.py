@@ -5,6 +5,27 @@ from pydantic import ValidationError as PydanticValidationError
 from apps.engineering.schemas import EngineeringRulesConfig, deep_merge_rules
 
 
+def _format_pydantic_error(exc: PydanticValidationError) -> str:
+    """מתרגם שגיאות אימות של Pydantic להודעות ברורות בעברית."""
+    messages = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err.get('loc', ()))
+        err_type = err.get('type', '')
+        if err_type == 'extra_forbidden':
+            messages.append(f'שדה לא מוכר "{loc}"')
+        elif err_type == 'greater_than_equal':
+            limit = err.get('ctx', {}).get('ge', 0)
+            messages.append(f'הערך ב-"{loc}" חייב להיות גדול או שווה ל-{limit}')
+        elif err_type in ('float_parsing', 'float_type', 'int_parsing', 'int_type'):
+            messages.append(f'הערך ב-"{loc}" חייב להיות מספר תקין')
+        elif err_type == 'dict_type':
+            messages.append(f'הערך ב-"{loc}" חייב להיות אובייקט JSON')
+        else:
+            msg = err.get('msg', '')
+            messages.append(f'{loc}: {msg}' if loc else msg)
+    return "; ".join(messages)
+
+
 class ProductEngineeringRule(models.Model):
     """
     Типизированный JSON конструктива на уровне семейства (1 семейство = 1 запись).
@@ -82,7 +103,7 @@ class ProductEngineeringRule(models.Model):
         try:
             EngineeringRulesConfig.model_validate(base_rules)
         except PydanticValidationError as exc:
-            raise ValidationError({'rules': f"שגיאה בכללי הבסיס של המשפחה: {exc}"})
+            raise ValidationError({'rules': f"שגיאה בכללי הבסיס של הדגם: {_format_pydantic_error(exc)}"})
 
         if 'models' not in raw_rules:
             return
@@ -132,7 +153,7 @@ class ProductEngineeringRule(models.Model):
             try:
                 EngineeringRulesConfig.model_validate(merged)
             except PydanticValidationError as exc:
-                raise ValidationError({'rules': f"שגיאה בכללי הבסיס של הדגם: {exc}"})
+                raise ValidationError({'rules': f"שגיאה בכללי הבסיס של הדגם: {_format_pydantic_error(exc)}"})
 
     @classmethod
     def resolve_for_product(cls, product_model) -> EngineeringRulesConfig:

@@ -1,0 +1,419 @@
+{% extends "base.html" %}
+{% block title %}
+    {% if active_article %}{{ active_article.title }} — {% endif %}מרכז עזרה ומדריכים
+{% endblock %}
+{% block page_title %}מרכז עזרה ומדריכים{% endblock %}
+{% block extra_css %}
+    <style>
+        .sb-help-sidebar {
+            position: sticky;
+            top: calc(var(--topbar-height, 65px) + 1rem);
+        }
+
+        .sb-help-nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.65rem 0.85rem;
+            border-radius: 0.5rem;
+            color: var(--sb-text, #1c2b28);
+            text-decoration: none;
+            font-weight: 500;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+
+        .sb-help-nav-link:hover {
+            background-color: var(--sb-surface-muted, #f3f6f5);
+            color: var(--sb-primary, #157485);
+        }
+
+        .sb-help-nav-link.active {
+            background-color: var(--sb-primary-soft, #d8eff2);
+            color: var(--sb-primary, #157485);
+            font-weight: 700;
+        }
+
+        .sb-help-toc-link {
+            display: block;
+            padding: 0.25rem 0.5rem;
+            font-size: 0.85rem;
+            color: var(--sb-text-muted, #4d625e);
+            text-decoration: none;
+            border-inline-start: 2px solid transparent;
+        }
+
+        .sb-help-toc-link:hover {
+            color: var(--sb-primary, #157485);
+            border-inline-start-color: var(--sb-primary, #157485);
+        }
+
+        .sb-help-toc-link.level-3 {
+            padding-inline-start: 1.25rem;
+            font-size: 0.8rem;
+        }
+
+        .sb-help-prose {
+            line-height: 1.75;
+            color: var(--sb-text, #1c2b28);
+        }
+
+        .sb-help-prose h1 {
+            font-size: 1.75rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 2px solid var(--sb-border, #e0e8e6);
+        }
+
+        .sb-help-prose h2 {
+            font-size: 1.3rem;
+            font-weight: 700;
+            margin-top: 2rem;
+            margin-bottom: 0.75rem;
+            color: var(--sb-primary, #157485);
+            scroll-margin-top: 85px;
+        }
+
+        .sb-help-prose h3 {
+            font-size: 1.08rem;
+            font-weight: 700;
+            margin-top: 1.35rem;
+            margin-bottom: 0.5rem;
+            scroll-margin-top: 85px;
+        }
+
+        .sb-help-prose p {
+            margin-bottom: 0.85rem;
+        }
+
+        .sb-help-prose ul,
+        .sb-help-prose ol {
+            padding-inline-start: 1.4rem;
+            margin-bottom: 1rem;
+        }
+
+        .sb-help-prose li {
+            margin-bottom: 0.35rem;
+        }
+
+        .sb-help-prose code {
+            background-color: var(--sb-surface-muted, #f3f6f5);
+            color: #0f4c5c;
+            padding: 0.12rem 0.4rem;
+            border-radius: 0.3rem;
+            font-size: 0.88em;
+            direction: ltr;
+            unicode-bidi: isolate;
+        }
+
+        .sb-code-wrap {
+            position: relative;
+            margin: 1rem 0 1.25rem;
+            border-radius: 0.6rem;
+            overflow: hidden;
+            border: 1px solid #2a3a37;
+            background-color: #162320;
+        }
+
+        .sb-code-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.4rem 0.75rem;
+            background-color: #1f302c;
+            color: #cbd8d5;
+            font-size: 0.78rem;
+            direction: rtl;
+        }
+
+        .sb-code-wrap pre {
+            margin: 0;
+            padding: 0.9rem 1rem;
+            overflow-x: auto;
+            color: #edf5f3;
+            background: transparent;
+            font-size: 0.86rem;
+            line-height: 1.5;
+            text-align: left;
+        }
+
+        .sb-code-wrap pre code {
+            background: transparent;
+            color: inherit;
+            padding: 0;
+            font-size: inherit;
+        }
+
+        .sb-help-prose blockquote {
+            margin: 1rem 0;
+            padding: 0.8rem 1rem;
+            background-color: #f0f9fa;
+            border-inline-start: 4px solid var(--sb-primary, #157485);
+            border-radius: 0.4rem;
+            font-size: 0.94rem;
+        }
+
+        .sb-help-prose table {
+            margin: 1rem 0 1.25rem;
+            font-size: 0.92rem;
+        }
+
+        .sb-help-prose table thead th {
+            background-color: var(--sb-surface-muted, #f3f6f5);
+            font-weight: 700;
+        }
+
+        @media print {
+            .d-print-none,
+            #sidebar,
+            .top-navbar,
+            .sb-code-toolbar {
+                display: none !important;
+            }
+
+            #content {
+                margin: 0 !important;
+                width: 100% !important;
+            }
+
+            .sb-code-wrap {
+                background: #f8f9fa !important;
+                border-color: #ccc !important;
+            }
+
+            .sb-code-wrap pre {
+                color: #000 !important;
+            }
+        }
+    </style>
+{% endblock %}
+{% block content %}
+    <div class="row g-4">
+        <!-- תפריט ניווט וחיפוש במדריכים -->
+        <div class="col-lg-3 d-print-none">
+            <div class="sb-help-sidebar d-flex flex-column gap-3">
+                <!-- חיפוש -->
+                <div class="card shadow-sm border-0">
+                    <div class="card-body p-3">
+                        <form method="get" action="{% url 'help-center' %}">
+                            <label for="helpSearchInput" class="form-label small fw-bold mb-2">
+                                <i class="bi bi-search me-1"></i>חיפוש בכל המדריכים
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <input type="text"
+                                       id="helpSearchInput"
+                                       name="q"
+                                       value="{{ search_query }}"
+                                       class="form-control"
+                                       placeholder="חיפוש (לדוגמה: rebate, ידית, צירים)...">
+                                <button class="btn btn-primary" type="submit" aria-label="חפש">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                            </div>
+                            {% if search_query %}
+                                <div class="mt-2">
+                                    <a href="
+											{% if active_article %}{% url 'help-article' active_article.slug %}{% else %}{% url 'help-center' %}{% endif %}"
+                                       class="small text-decoration-none text-muted">
+                                        <i class="bi bi-x-circle me-1"></i>נקה חיפוש
+                                    </a>
+                                </div>
+                            {% endif %}
+                        </form>
+                    </div>
+                </div>
+                <!-- רשימת מדריכים -->
+                <div class="card shadow-sm border-0">
+                    <div class="card-body p-2">
+                        <div class="px-2 py-1 small fw-bold text-muted">מדריכי המערכת</div>
+                        <nav class="d-flex flex-column gap-1 mt-1">
+                            {% for art in articles %}
+                                <a href="{% url 'help-article' art.slug %}"
+                                   class="sb-help-nav-link {% if active_article and art.slug == active_article.slug and not search_query %}active{% endif %}">
+                                    <i class="bi {{ art.icon }}"></i>
+                                    <span>{{ art.short_title }}</span>
+                                </a>
+                            {% empty %}
+                                <div class="p-3 small text-muted text-center">
+                                    לא נמצאו קבצי מדריך בתיקיית <code>docs/help/</code>.
+                                </div>
+                            {% endfor %}
+                        </nav>
+                    </div>
+                </div>
+                <!-- תוכן עניינים של המדריך הפתוח -->
+                {% if toc and not search_query %}
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body p-3">
+                            <div class="small fw-bold text-muted mb-2">
+                                <i class="bi bi-list-nested me-1"></i>במדריך זה
+                            </div>
+                            <div class="d-flex flex-column gap-1">
+                                {% for item in toc %}
+                                    <a href="#{{ item.id }}" class="sb-help-toc-link level-{{ item.level }}">{{ item.title }}</a>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+        <!-- אזור תוכן ראשי -->
+        <div class="col-lg-9">
+            {% if search_query %}
+                <div class="card shadow-sm border-0 mb-4">
+                    <div class="card-body p-4">
+                        <h5 class="fw-bold mb-3">
+                            <i class="bi bi-search text-primary me-2"></i>
+                            תוצאות חיפוש עבור "{{ search_query }}" ({{ search_results|length }})
+                        </h5>
+                        {% if search_results %}
+                            <div class="d-flex flex-column gap-3">
+                                {% for res in search_results %}
+                                    <div class="p-3 rounded-3 border bg-light-subtle">
+                                        <a href="{% url 'help-article' res.slug %}"
+                                           class="fw-bold text-decoration-none d-inline-flex align-items-center gap-2 mb-2">
+                                            <i class="bi {{ res.icon }}"></i>
+                                            <span>{{ res.title }}</span>
+                                        </a>
+                                        {% if res.snippets %}
+                                            <ul class="mb-0 small text-muted ps-3">
+                                                {% for sn in res.snippets %}
+                                                    <li>{{ sn }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        {% endif %}
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <div class="alert alert-light border mb-0">
+                                לא נמצאו התאמות עבור <strong>{{ search_query }}</strong>. נסו מילת מפתח קצרה יותר (למשל:
+                                <code>צירים</code>, <code>מנעול</code>, <code>JSON</code>).
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+            {% if active_article %}
+                <div class="card shadow-sm border-0">
+                    <div class="card-body p-4 p-md-5">
+                        <div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
+                            <span class="badge rounded-pill text-bg-light border">
+                                <i class="bi {{ active_article.icon }} me-1"></i>
+                                {{ active_article.short_title }}
+                            </span>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary"
+                                    onclick="window.print()">
+                                <i class="bi bi-printer me-1"></i>הדפס מדריך
+                            </button>
+                        </div>
+                        <article class="sb-help-prose" id="sbHelpArticle">{{ rendered_html }}</article>
+                        <!-- ניווט למדריך קודם / הבא -->
+                        <div class="d-flex justify-content-between align-items-center pt-4 mt-4 border-top d-print-none gap-2 flex-wrap">
+                            <div>
+                                {% if prev_article %}
+                                    <a href="{% url 'help-article' prev_article.slug %}"
+                                       class="btn btn-outline-primary btn-sm">
+                                        <i class="bi bi-arrow-right me-1"></i>
+                                        הקודם: {{ prev_article.short_title }}
+                                    </a>
+                                {% endif %}
+                            </div>
+                            <div>
+                                {% if next_article %}
+                                    <a href="{% url 'help-article' next_article.slug %}"
+                                       class="btn btn-primary btn-sm">
+                                        הבא: {{ next_article.short_title }}
+                                        <i class="bi bi-arrow-left ms-1"></i>
+                                    </a>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}
+{% block extra_js %}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const article = document.getElementById('sbHelpArticle');
+            if (!article) return;
+
+            function showCopyToast(text) {
+                const container = document.getElementById('sbToastContainer');
+                if (!container) return;
+                const toastEl = document.createElement('div');
+                toastEl.className = 'toast align-items-center border-0 shadow-sm mb-2';
+                toastEl.setAttribute('role', 'alert');
+                toastEl.style.backgroundColor = 'var(--sb-surface, #fff)';
+                toastEl.style.border = '1px solid var(--sb-border-strong, #cbd8d5)';
+                toastEl.style.borderInlineStart = '4px solid var(--sb-primary, #157485)';
+                toastEl.innerHTML =
+                    '<div class="d-flex align-items-center">' +
+                    '  <div class="toast-body d-flex align-items-center gap-2 py-2 px-3 small fw-semibold">' +
+                    '    <i class="bi bi-check-circle-fill" style="color: var(--sb-primary, #157485)"></i>' +
+                    '    <span></span>' +
+                    '  </div>' +
+                    '  <button type="button" class="btn-close ms-2 me-auto" data-bs-dismiss="toast" aria-label="סגור"></button>' +
+                    '</div>';
+                toastEl.querySelector('span').textContent = text;
+                container.appendChild(toastEl);
+                const inst = new bootstrap.Toast(toastEl, {delay: 2200});
+                toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
+                inst.show();
+            }
+
+            // עטיפת כל בלוק קוד / JSON עם כפתור העתקה בעברית
+            article.querySelectorAll('pre').forEach(function (preEl) {
+                const lang = (preEl.getAttribute('data-lang') || '').toUpperCase();
+                const isJson = lang === 'JSON';
+
+                const wrap = document.createElement('div');
+                wrap.className = 'sb-code-wrap';
+
+                const toolbar = document.createElement('div');
+                toolbar.className = 'sb-code-toolbar';
+
+                const label = document.createElement('span');
+                label.textContent = isJson ? 'דוגמת JSON' : (lang || 'דוגמה');
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-sm btn-outline-light py-0 px-2';
+                btn.style.fontSize = '0.78rem';
+                btn.innerHTML = '<i class="bi bi-clipboard me-1"></i>' + (isJson ? 'העתק JSON' : 'העתק');
+
+                btn.addEventListener('click', async function () {
+                    const raw = preEl.innerText || '';
+                    try {
+                        await navigator.clipboard.writeText(raw);
+                    } catch (e) {
+                        const ta = document.createElement('textarea');
+                        ta.value = raw;
+                        document.body.appendChild(ta);
+                        ta.select();
+                        document.execCommand('copy');
+                        ta.remove();
+                    }
+                    const originalHtml = btn.innerHTML;
+                    btn.innerHTML = '<i class="bi bi-check2 me-1"></i>הועתק';
+                    showCopyToast('הועתק ללוח');
+                    setTimeout(() => {
+                        btn.innerHTML = originalHtml;
+                    }, 1600);
+                });
+
+                toolbar.appendChild(label);
+                toolbar.appendChild(btn);
+
+                preEl.parentNode.insertBefore(wrap, preEl);
+                wrap.appendChild(toolbar);
+                wrap.appendChild(preEl);
+            });
+        });
+    </script>
+{% endblock %}

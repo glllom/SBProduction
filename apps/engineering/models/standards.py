@@ -44,6 +44,13 @@ class LockStandardHeight(models.Model):
         verbose_name = 'גובה מנעול סטנדרטי'
         verbose_name_plural = 'גבהי מנעול סטנדרטיים'
 
+    def __str__(self) -> str:
+        if not self.pk:
+            return 'גובה מנעול סטנדרטי חדש'
+        locks_str = ', '.join(l.name for l in self.locks.all()) or 'ללא מנעול'
+        families_str = ', '.join(f.code for f in self.product_families.all()) or 'כל הדגמים'
+        return f'{locks_str} ({families_str}): בסיס {self.base_door_height:g} -> {self.base_lock_height:g}'
+
 
 class HingeStandardHeight(models.Model):
     product_families = models.ManyToManyField(
