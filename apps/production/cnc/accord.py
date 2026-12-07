@@ -242,22 +242,31 @@ class _BaseAccordDriver(BaseMachineDriver):
     def _resolve_direction(self, ctx: MachineContext) -> str:
         """Возвращает 'L' или 'R'; для пассивной створки инвертирует сторону."""
         item = getattr(ctx.state, 'item', None) if ctx.state else None
-        candidates = (
+        base_candidates = (
             getattr(ctx.spec, 'direction_code', ''),
             getattr(ctx.spec, 'direction', ''),
-            ctx.draft.get('direction', ''),
             getattr(item, 'direction', ''),
         )
 
         direction = ''
-        for raw in candidates:
+        from_draft = False
+        for raw in base_candidates:
             val = str(raw or '').strip().upper()
-            if val in ('L', 'LEFT'):
+            if val in ('L', 'LEFT', 'שמאל'):
                 direction = 'L'
                 break
-            if val in ('R', 'RIGHT'):
+            if val in ('R', 'RIGHT', 'ימין'):
                 direction = 'R'
                 break
+
+        if not direction:
+            draft_val = str(ctx.draft.get('direction', '') or '').strip().upper()
+            if draft_val in ('L', 'LEFT', 'שמאל'):
+                direction = 'L'
+                from_draft = True
+            elif draft_val in ('R', 'RIGHT', 'ימין'):
+                direction = 'R'
+                from_draft = True
 
         if not direction:
             if ctx.state:
@@ -266,11 +275,11 @@ class _BaseAccordDriver(BaseMachineDriver):
                 )
             return ''
 
-        if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
+        if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE and not from_draft:
             direction = 'R' if direction == 'L' else 'L'
 
         return direction
-
+    
     @staticmethod
     def _resolve_lock_height_mm(ctx: MachineContext) -> str:
         has_lock = ctx.spec is None or bool(getattr(ctx.spec, 'lock_id', None))

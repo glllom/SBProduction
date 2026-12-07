@@ -170,6 +170,30 @@
                     </div>
                 </a>
             </div>
+            <!-- היסטוריית שינויים -->
+            <div class="col-12 col-sm-6 col-xl-3">
+                <a href="{% url 'production:order-audit-list' %}"
+                   class="text-decoration-none d-block h-100">
+                    <div class="card h-100 sb-module-card border-primary-subtle">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <div class="d-flex align-items-center gap-3 mb-3">
+                                <span class="sb-stat-icon sb-neutral"><i class="bi bi-clock-history"></i></span>
+                                <div>
+                                    <div class="text-muted small fw-semibold">בקרה ותחקור</div>
+                                    <h5 class="mb-0 text-dark">היסטוריית שינויים</h5>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-4">
+                                ציר זמן מלא לכל הזמנה: מי שינה מידות, כיוונוני שלב א׳–ב׳
+                                וחישובי מפרטים.
+                            </p>
+                            <div class="mt-auto d-flex justify-content-between align-items-center">
+                                <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </a>
+            </div>
         {% endif %}
     </div>
 {% endblock %}

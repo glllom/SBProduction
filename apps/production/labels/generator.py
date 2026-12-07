@@ -45,7 +45,8 @@ _LABEL_UPDATE_FIELDS = [
     'order_number', 'client_name', 'completion_date',
     'item_mark', 'total_items',
     'product_family_name', 'product_family_code',
-    'width', 'width_bottom', 'height', 'direction', 'edge_type', 'edge_sides', 'is_paint',
+    'width', 'width_bottom', 'height', 'direction', 'edge_type', 'edge_sides',
+    'is_paint', 'is_special_detail',
     'lock_name', 'lock_height',
     'hinge_name', 'hinges_str',
     'addons_summary', 'comment',
@@ -263,10 +264,14 @@ class DoorLabelGenerator:
             else (spec.wood_edge_sides if spec.has_wood_edge else None)
         )
 
-        mark_str = str(item.mark or item.id)
+        base_mark = str(item.mark or item.id).strip()
         client_name = order.customer or ''
         comment = spec.comment or item.comment or ''
-        direction = spec.direction or (item.get_direction_display() if item.direction else '') or ''
+        base_direction = spec.direction or (item.get_direction_display() if item.direction else '') or ''
+        is_special_detail = bool(
+            getattr(spec, 'is_special_detail', False)
+            or getattr(item, 'is_special_detail', False)
+        )
         family_name = (getattr(door_family, 'name', '') or '')[:128]
         family_code = (getattr(door_family, 'code', '') or '')[:128]
 
@@ -280,6 +285,13 @@ class DoorLabelGenerator:
             leaf_w = panel.get('width', spec.width)
             leaf_w_bottom = panel.get('width_bottom')
             leaf_h = panel.get('height', spec.height)
+
+            leaf_mark = cls._format_leaf_item_mark(base_mark, role)
+            leaf_direction = (
+                cls._invert_direction_label(base_direction)
+                if role == DoorLabel.LeafRole.PASSIVE
+                else base_direction
+            )
 
             for l_type in label_types:
                 target_machine = (
@@ -319,7 +331,7 @@ class DoorLabelGenerator:
                     'order_number': order.order_number,
                     'client_name': client_name,
                     'completion_date': order.completion_date,
-                    'item_mark': mark_str,
+                    'item_mark': leaf_mark,
                     'leaf_role': role,
                     'label_type': l_type,
                     'product_family_name': family_name,
@@ -327,10 +339,11 @@ class DoorLabelGenerator:
                     'width': disp_w,
                     'width_bottom': disp_w_bottom,
                     'height': disp_h,
-                    'direction': direction,
+                    'direction': leaf_direction,
                     'edge_type': edge_label,
                     'edge_sides': edge_sides,
                     'is_paint': is_paint,
+                    'is_special_detail': is_special_detail,
                     'lock_name': lock_label,
                     'lock_height': spec.lock_height,
                     'hinge_name': hinge_label,
@@ -637,3 +650,33 @@ class DoorLabelGenerator:
             elif c.name:
                 parts.append(c.name)
         return " | ".join(parts)
+
+    @staticmethod
+    def _invert_direction_label(direction: str) -> str:
+        """Инвертирует направление открывания для пассивной створки (R<->L, ימין<->שמאל)."""
+        raw = str(direction or '').strip()
+        if not raw:
+            return ''
+        upper = raw.upper()
+        if upper == 'L':
+            return 'R'
+        if upper == 'R':
+            return 'L'
+        if upper == 'LEFT':
+            return 'RIGHT'
+        if upper == 'RIGHT':
+            return 'LEFT'
+        if 'ימין' in raw:
+            return raw.replace('ימין', 'שמאל')
+        if 'שמאל' in raw:
+            return raw.replace('שמאל', 'ימין')
+        return raw
+
+    @staticmethod
+    def _format_leaf_item_mark(base_mark: str, leaf_role: int) -> str:
+        """Для двустворчатых дверей добавляет פ (активная) или ק (пассивная)."""
+        if leaf_role == DoorLabel.LeafRole.ACTIVE:
+            return f"{base_mark}פ"
+        if leaf_role == DoorLabel.LeafRole.PASSIVE:
+            return f"{base_mark}ק"
+        return base_mark

@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+{% block title %}היסטוריית הזמנה {{ order.order_number }} - SB Production{% endblock %}
+{% block page_title %}תחקור היסטוריית הזמנה {{ order.order_number }}{% endblock %}
+{% block content %}
+    <style>
+        .audit-timeline {
+            position: relative;
+            padding-right: 2rem;
+        }
+
+        .audit-timeline::before {
+            content: "";
+            position: absolute;
+            top: 0.5rem;
+            bottom: 0.5rem;
+            right: 0.65rem;
+            width: 2px;
+            background: #dce3e6;
+        }
+
+        .audit-event {
+            position: relative;
+            margin-bottom: 1rem;
+        }
+
+        .audit-dot {
+            position: absolute;
+            right: -1.85rem;
+            top: 1.05rem;
+            width: 1rem;
+            height: 1rem;
+            border-radius: 50%;
+            background: #fff;
+            border: 3px solid #157485;
+            z-index: 1;
+        }
+
+        .audit-event[data-post-prod="1"] .audit-dot {
+            border-color: #d97706;
+            background: #fef3c7;
+        }
+
+        .audit-event[data-kind="snapshot"] .audit-dot {
+            border-color: #0d6efd;
+        }
+
+        .audit-val-old {
+            color: #9b1c1c;
+            background: #fdf2f2;
+            padding: 0.1rem 0.45rem;
+            border-radius: 4px;
+            text-decoration: line-through;
+            font-size: 0.875rem;
+        }
+
+        .audit-val-new {
+            color: #03543f;
+            background: #def7ec;
+            padding: 0.1rem 0.45rem;
+            border-radius: 4px;
+            font-weight: 600;
+            font-size: 0.875rem;
+        }
+
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+
+            .card {
+                break-inside: avoid;
+                box-shadow: none !important;
+            }
+        }
+    </style>
+    <!-- כותרת וניווט -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <a href="{% url 'production:order-audit-list' %}"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-right ms-1"></i> כל ההזמנות
+            </a>
+            <a href="{% url 'order-detail' order.pk %}"
+               class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-file-earmark-text ms-1"></i> פתח הזמנה
+            </a>
+            {% if can_compare_snapshots %}
+                <a href="{% url 'production:order-compare-snapshots' order.pk %}"
+                   class="btn btn-outline-info btn-sm">
+                    <i class="bi bi-layout-split ms-1"></i> השוואת שלב א׳ מול שלב ב׳
+                </a>
+            {% endif %}
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            {% if reverse_order %}
+                <a href="?sort=asc" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-sort-down-alt ms-1"></i> מההתחלה לסוף
+                </a>
+            {% else %}
+                <a href="?sort=desc" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-sort-down ms-1"></i> מהחדש לישן
+                </a>
+            {% endif %}
+            <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">
+                <i class="bi bi-printer ms-1"></i> הדפסה
+            </button>
+        </div>
+    </div>
+    <!-- כרטיס סיכום ההזמנה -->
+    <div class="card border-primary-subtle mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-center">
+                <div class="col-12 col-lg-5">
+                    <div class="text-muted small">מספר הזמנה</div>
+                    <h3 class="mb-1 fw-bold">{{ order.order_number }}</h3>
+                    <div class="text-muted">
+                        לקוח: <strong class="text-dark">{{ order.customer|default:"—" }}</strong>
+                        <span class="mx-2">·</span>
+                        סטטוס: <span class="badge text-bg-primary">{{ order.get_status_display }}</span>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-7">
+                    <div class="row g-2 text-center">
+                        <div class="col-6 col-sm-3">
+                            <div class="border rounded p-2 bg-light">
+                                <div class="small text-muted">סה״כ שינויי שדות</div>
+                                <div class="fs-5 fw-bold">{{ total_field_changes }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <div class="border rounded p-2 {% if post_production_edits_count %}bg-warning-subtle border-warning{% else %}bg-light{% endif %}">
+                                <div class="small text-muted">שינויים לאחר ייצור</div>
+                                <div class="fs-5 fw-bold">{{ post_production_edits_count }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <div class="border rounded p-2 bg-info-subtle border-info-subtle">
+                                <div class="small text-muted">כיוונוני שלב א׳→ב׳</div>
+                                <div class="fs-5 fw-bold">{{ phase_adjustments_count }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <div class="border rounded p-2 bg-light">
+                                <div class="small text-muted">חישובי מפרט</div>
+                                <div class="fs-5 fw-bold">{{ snapshots_count }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <hr class="my-3">
+            <div class="d-flex flex-wrap gap-3 small text-muted">
+                <span><i class="bi bi-calendar-plus ms-1"></i> נוצרה: <strong class="text-dark">{{ order.created_at|date:"d/m/Y H:i" }}</strong></span>
+                {% if order.production_start_date %}
+                    <span><i class="bi bi-play-circle ms-1"></i> ירידה לייצור: <strong class="text-dark">{{ order.production_start_date|date:"d/m/Y" }}</strong></span>
+                {% endif %}
+                <span>
+                    <i class="bi bi-people ms-1"></i> משתתפים בשינויים:
+                    {% if participants %}
+                        <strong class="text-dark">{{ participants|join:", " }}</strong>
+                    {% else %}
+                        —
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+    </div>
+    <!-- פילטרים מינימליים ומהירים -->
+    <div class="card mb-4 no-print">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-1" id="catFilters">
+                <span class="small text-muted ms-2">סינון:</span>
+                <button type="button" class="btn btn-sm btn-primary" data-cat="all">הכל</button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-warning text-dark"
+                        data-cat="post_prod">
+                    רק לאחר
+                    ירידה לייצור
+                </button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        data-cat="doors">דלתות ומידות</button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        data-cat="groups">קבוצות וכותרת</button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        data-cat="milestone">סטטוסים ומפרטים</button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        data-cat="warehouse">מחסן</button>
+            </div>
+            {% if door_marks %}
+                <div class="d-flex flex-wrap align-items-center gap-1" id="doorFilters">
+                    <span class="small text-muted ms-1">לפי דלת:</span>
+                    <button type="button" class="btn btn-sm btn-dark" data-door="all">כל הדלתות</button>
+                    {% for mark in door_marks %}
+                        <button type="button"
+                                class="btn btn-sm btn-outline-dark"
+                                data-door="{{ mark }}">דלת {{ mark }}</button>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+    <!-- ציר הזמן -->
+    <div class="audit-timeline" id="auditTimeline">
+        {% for ev in timeline %}
+            <div class="audit-event"
+                 data-kind="{{ ev.kind }}"
+                 data-category="{{ ev.category }}"
+                 data-post-prod="{% if ev.is_post_production %}1{% else %}0{% endif %}"
+                 data-doors=",{{ ev.door_marks|join:',' }},">
+                <div class="audit-dot"></div>
+                <div class="card {{ ev.accent_class }} border-2 shadow-sm">
+                    <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge {{ ev.badge_class }}">
+                                <i class="bi {{ ev.icon }} ms-1"></i> {{ ev.badge_text }}
+                            </span>
+                            <span class="fw-semibold text-dark">{{ ev.title }}</span>
+                            {% if ev.subtitle %}
+                                <span class="small text-muted">({{ ev.subtitle }})</span>
+                            {% endif %}
+                        </div>
+                        <div class="d-flex align-items-center gap-3 small text-muted">
+                            <span title="סטטוס ההזמנה בזמן השינוי">
+                                <i class="bi bi-flag ms-1"></i>{{ ev.stage_label }}
+                            </span>
+                            <span>
+                                <i class="bi bi-person ms-1"></i><strong class="text-dark">{{ ev.user_name }}</strong>
+                            </span>
+                            <span dir="ltr" class="fw-semibold text-dark">{{ ev.timestamp|date:"d/m/Y H:i:s" }}</span>
+                        </div>
+                    </div>
+                    {% if ev.rows %}
+                        <div class="card-body p-0">
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle mb-0">
+                                    <thead class="table-light small text-muted">
+                                        <tr>
+                                            <th style="width: 24%;">פריט / גורם</th>
+                                            <th style="width: 22%;">שדה</th>
+                                            <th style="width: 27%;">ערך קודם</th>
+                                            <th style="width: 27%;">ערך חדש</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for r in ev.rows %}
+                                            <tr data-row-door="{{ r.door_mark|default:'' }}">
+                                                <td class="fw-semibold small">{{ r.target_label }}</td>
+                                                <td class="small">{{ r.field_label }}</td>
+                                                <td><span class="audit-val-old">{{ r.old_value }}</span></td>
+                                                <td><span class="audit-val-new">{{ r.new_value }}</span></td>
+                                            </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        {% empty %}
+            <div class="alert alert-light border text-center py-4">אין אירועים מתועדים עבור הזמנה זו.</div>
+        {% endfor %}
+    </div>
+    <script>
+        (function () {
+            let activeCat = 'all';
+            let activeDoor = 'all';
+
+            const events = Array.from(document.querySelectorAll('#auditTimeline .audit-event'));
+            const catBtns = Array.from(document.querySelectorAll('#catFilters button'));
+            const doorBtns = Array.from(document.querySelectorAll('#doorFilters button'));
+
+            function applyFilters() {
+                events.forEach(el => {
+                    const cat = el.dataset.category;
+                    const isPostProd = el.dataset.postProd === '1';
+                    const doors = el.dataset.doors || ',,';
+
+                    let catMatch = true;
+                    if (activeCat === 'post_prod') {
+                        catMatch = isPostProd;
+                    } else if (activeCat !== 'all') {
+                        catMatch = (cat === activeCat);
+                    }
+
+                    let doorMatch = true;
+                    if (activeDoor !== 'all') {
+                        // מציג אירועים של הדלת הנבחרת + אבני דרך (סטטוסים/מפרטים) כדי לשמור הקשר
+                        doorMatch = doors.includes(',' + activeDoor + ',') || cat === 'milestone';
+                    }
+
+                    el.style.display = (catMatch && doorMatch) ? '' : 'none';
+
+                    // הדגשת השורות של הדלת הנבחרת בתוך האירוע
+                    el.querySelectorAll('tbody tr').forEach(tr => {
+                        if (activeDoor === 'all') {
+                            tr.style.opacity = '1';
+                        } else {
+                            const rowDoor = tr.dataset.rowDoor || '';
+                            tr.style.opacity = (!rowDoor || rowDoor === activeDoor) ? '1' : '0.35';
+                        }
+                    });
+                });
+            }
+
+            catBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeCat = btn.dataset.cat;
+                    catBtns.forEach(b => {
+                        b.classList.remove('btn-primary', 'btn-warning');
+                        if (b.dataset.cat === 'post_prod') {
+                            b.classList.add('btn-outline-warning', 'text-dark');
+                        } else {
+                            b.classList.add('btn-outline-secondary');
+                        }
+                    });
+                    btn.classList.remove('btn-outline-secondary', 'btn-outline-warning');
+                    btn.classList.add(activeCat === 'post_prod' ? 'btn-warning' : 'btn-primary');
+                    applyFilters();
+                });
+            });
+
+            doorBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeDoor = btn.dataset.door;
+                    doorBtns.forEach(b => {
+                        b.classList.remove('btn-dark');
+                        b.classList.add('btn-outline-dark');
+                    });
+                    btn.classList.remove('btn-outline-dark');
+                    btn.classList.add('btn-dark');
+                    applyFilters();
+                });
+            });
+        })();
+    </script>
+{% endblock %}
