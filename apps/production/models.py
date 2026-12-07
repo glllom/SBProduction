@@ -89,7 +89,8 @@ class DoorLabel(models.Model):
     edge_type = models.CharField('סוג קנט', max_length=64, blank=True, default='')
     edge_sides = models.PositiveSmallIntegerField('מספר צדדי קנט', null=True, blank=True)
     is_paint = models.BooleanField('צביעה', default=False)
-
+    is_special_detail = models.BooleanField('פרט מיוחד', default=False)
+    
     lock_name = models.CharField('שם מנעול', max_length=128, blank=True, default='')
     lock_height = models.FloatField('גובה מנעול', null=True, blank=True)
     hinge_name = models.CharField('שם ציר', max_length=128, blank=True, default='')

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}היסטוריית שינויים - SB Production{% endblock %}
+{% block page_title %}היסטוריית שינויים ובקרת איכות{% endblock %}
+{% block content %}
+    <div class="sb-page-header d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="sb-page-title mb-1">היסטוריית שינויים בהזמנות</h2>
+            <p class="sb-page-subtitle mb-0">מעקב מלא אחר עריכות, כיוונוני מדידות וחישובי מפרטים לתחקור תקלות</p>
+        </div>
+        <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-right ms-1"></i> חזרה ללוח הבקרה
+        </a>
+    </div>
+    <!-- חיפוש מהיר -->
+    <div class="card border-primary-subtle mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-2 align-items-center">
+                <div class="col-12 col-md-6">
+                    <div class="input-group">
+                        <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                        <input type="text"
+                               name="q"
+                               value="{{ query }}"
+                               class="form-control"
+                               placeholder="הזן מספר הזמנה מדויק לפתיחה מיידית, או שם לקוח..."
+                               autofocus>
+                    </div>
+                </div>
+                <div class="col-auto">
+                    <div class="form-check">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="postProdCheck"
+                               name="post_prod"
+                               value="1"
+                               {% if only_post_prod %}checked{% endif %}
+                               onchange="this.form.submit()">
+                        <label class="form-check-label small" for="postProdCheck">רק הזמנות שירדו לייצור</label>
+                    </div>
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary">חיפוש</button>
+                    {% if query or only_post_prod %}
+                        <a href="{% url 'production:order-audit-list' %}"
+                           class="btn btn-outline-secondary">איפוס</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+    <!-- רשימת הזמנות עם פעילות -->
+    <div class="card">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+            <span class="fw-semibold">הזמנות אחרונות עם תיעוד שינויים</span>
+            <span class="badge text-bg-light border">{{ orders_overview|length }} הזמנות</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>מס׳ הזמנה</th>
+                        <th>לקוח</th>
+                        <th>סטטוס נוכחי</th>
+                        <th class="text-center">שינויי שדות</th>
+                        <th class="text-center">מפרטים (Snapshots)</th>
+                        <th>עודכן לאחרונה ע״י</th>
+                        <th>פעילות אחרונה</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in orders_overview %}
+                        <tr style="cursor: pointer"
+                            onclick="window.location='{% url 'production:order-audit-detail' row.order.pk %}'">
+                            <td class="fw-bold text-primary">{{ row.order.order_number }}</td>
+                            <td>{{ row.order.customer|default:"—" }}</td>
+                            <td>
+                                <span class="badge text-bg-light border text-dark">{{ row.order.get_status_display }}</span>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge {% if row.changes_count %}text-bg-warning text-dark{% else %}text-bg-light border{% endif %} rounded-pill">
+                                    {{ row.changes_count }}
+                                </span>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge text-bg-light border rounded-pill">{{ row.snapshots_count }}</span>
+                            </td>
+                            <td class="small">{{ row.last_user }}</td>
+                            <td class="small text-muted">{{ row.last_activity|date:"d/m/Y H:i" }}</td>
+                            <td class="text-end">
+                                <a href="{% url 'production:order-audit-detail' row.order.pk %}"
+                                   class="btn btn-sm btn-outline-primary">צפייה בציר זמן</a>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-5">לא נמצאו הזמנות עם היסטוריית שינויים לפי הסינון הנוכחי.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% endblock %}

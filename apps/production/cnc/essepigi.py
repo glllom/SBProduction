@@ -144,21 +144,26 @@ class EssepigiDriver(BaseMachineDriver):
         else:
             fields[10] = "1" if has_rebate else "2"
 
-        # Field 11 - Direction
-        if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
-            fields[11] = "0"
-        else:
-            raw_dir = str(
-                getattr(ctx.spec, 'direction_code', '')
-                or getattr(ctx.spec, 'direction', '')
-                or ctx.draft.get('direction')
-                or ''
-            ).strip().upper()
-            is_left = raw_dir in ('L', 'LEFT', 'שמאל')
-            if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
-                is_left = not is_left
-            fields[11] = "0" if is_left else "1"
-
+            # Field 11 - Direction
+            if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
+                fields[11] = "0"
+            else:
+                item = getattr(ctx.state, 'item', None) if ctx.state else None
+                base_dir = str(
+                    getattr(ctx.spec, 'direction_code', '')
+                    or getattr(ctx.spec, 'direction', '')
+                    or getattr(item, 'direction', '')
+                    or ''
+                ).strip().upper()
+                if base_dir:
+                    is_left = base_dir in ('L', 'LEFT', 'שמאל')
+                    if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
+                        is_left = not is_left
+                else:
+                    draft_dir = str(ctx.draft.get('direction') or '').strip().upper()
+                    is_left = draft_dir in ('L', 'LEFT', 'שמאל')
+                fields[11] = "0" if is_left else "1"
+                
         # Field 12 - embedded "999"
         fields[12] = "999"
 

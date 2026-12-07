@@ -543,12 +543,14 @@ LOGGING = {
             'maxBytes': 5 * 1024 * 1024,
             'backupCount': 5,
             'encoding': 'utf-8',
+            'delay': True,
             'formatter': 'verbose',
         },
         'console': {
             'class': 'logging.StreamHandler',
             'formatter': 'verbose',
         },
+
     },
     'loggers': {
         'django.request': {

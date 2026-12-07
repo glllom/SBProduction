@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, cnc_views, puzzle_studio_views, label_printing
+from . import views, cnc_views, puzzle_studio_views, label_printing, audit_views
 from .dashboard_modules import (
     analytics_dashboard_view,
     delayed_orders_view,
@@ -68,5 +68,9 @@ urlpatterns = [
     path('delayed/', delayed_orders_view, name='delayed-orders'),
     path('warehouse-hub/', warehouse_hub_view, name='warehouse-hub'),
     path('analytics/', analytics_dashboard_view, name='analytics-dashboard'),
+
+    # Аудит и история изменений заказов (только для администраторов)
+    path('audit/', audit_views.order_audit_list, name='order-audit-list'),
+    path('audit/<int:pk>/', audit_views.order_audit_detail, name='order-audit-detail'),
 
 ]

@@ -221,7 +221,10 @@ def edge_label_lookup_api(request):
 
     label = (
         DoorLabel.objects
-        .filter(order_number=order_number, item_mark=item_mark)
+        .filter(
+            order_number=order_number,
+            item_mark__in=[item_mark, f"{item_mark}פ", f"{item_mark}ק"],
+        )
         .order_by('-label_type', 'leaf_role')
         .first()
     )
