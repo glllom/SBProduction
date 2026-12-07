@@ -9,7 +9,7 @@
         </div>
     </div>
     <div class="row g-4">
-        <!-- הזמנות (активный модуль) -->
+        <!-- הזמנות -->
         <div class="col-12 col-sm-6 col-xl-3">
             <a href="{% url 'order-list' %}"
                class="text-decoration-none d-block h-100">
@@ -28,12 +28,15 @@
                         </p>
                         <div class="mt-auto d-flex justify-content-between align-items-center">
                             <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
+                            {% if badges.active_orders_count %}
+                                <span class="badge text-bg-light border rounded-pill">{{ badges.active_orders_count }} פעילות</span>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
             </a>
         </div>
-        <!-- מעקב תחנות ייצור (активный модуль) -->
+        <!-- מעקב תחנות ייצור -->
         <div class="col-12 col-sm-6 col-xl-3">
             <a href="{% url 'production:station_tracking_dashboard' %}"
                class="text-decoration-none d-block h-100">
@@ -49,13 +52,16 @@
                         <p class="text-muted small mb-4">סגירת פקודות עבודה יומיות לפי תחנות וסטטוס ייצור בזמן אמת.</p>
                         <div class="mt-auto d-flex justify-content-between align-items-center">
                             <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
+                            {% if badges.active_doors_count %}
+                                <span class="badge text-bg-light border rounded-pill">{{ badges.active_doors_count }} דלתות</span>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
             </a>
         </div>
         {% if user.is_staff %}
-            <!-- הגדרות -> переход в админку -->
+            <!-- הגדרות וקטלוג -->
             <div class="col-12 col-sm-6 col-xl-3">
                 <a href="/admin/" class="text-decoration-none d-block h-100">
                     <div class="card h-100 sb-module-card border-primary-subtle">
@@ -80,78 +86,89 @@
             </div>
             <!-- סטטיסטיקה -->
             <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card h-100 sb-module-card opacity-75">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <div class="d-flex align-items-center gap-3 mb-3">
-                            <span class="sb-stat-icon sb-accent"><i class="bi bi-graph-up"></i></span>
-                            <div>
-                                <div class="text-muted small fw-semibold">סקירה כללית</div>
-                                <h5 class="mb-0"
-                                    data-bs-toggle="tooltip"
-                                    title="צפייה בסטטיסטיקות וביצועי ייצור">סטטיסטיקה</h5>
+                <a href="{% url 'production:analytics-dashboard' %}"
+                   class="text-decoration-none d-block h-100">
+                    <div class="card h-100 sb-module-card border-primary-subtle">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <div class="d-flex align-items-center gap-3 mb-3">
+                                <span class="sb-stat-icon sb-accent"><i class="bi bi-graph-up"></i></span>
+                                <div>
+                                    <div class="text-muted small fw-semibold">סקירה כללית</div>
+                                    <h5 class="mb-0 text-dark">סטטיסטיקה</h5>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-4">
+                                נתוני ייצור, התפלגות סדרות ודגמים, עומס תחנות וביצועי
+                                המפעל בזמן אמת.
+                            </p>
+                            <div class="mt-auto d-flex justify-content-between align-items-center">
+                                <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
                             </div>
                         </div>
-                        <p class="text-muted small mb-4">
-                            כאן תוכלו לראות את נתוני הייצור, המכירות והביצועים של המפעל
-                            בזמן אמת.
-                        </p>
-                        <div class="mt-auto">
-                            <span class="badge text-bg-light border rounded-pill px-3"
-                                  data-bs-toggle="tooltip"
-                                  title="מודול בפיתוח - יהיה זמין בגרסה הבאה">בקרוב</span>
-                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <!-- הזמנות מעוכבות -->
             <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card h-100 sb-module-card opacity-75">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <div class="d-flex align-items-center gap-3 mb-3">
-                            <span class="sb-stat-icon sb-danger"><i class="bi bi-exclamation-triangle"></i></span>
-                            <div>
-                                <div class="text-muted small fw-semibold">טיפול דחוף</div>
-                                <h5 class="mb-0"
-                                    data-bs-toggle="tooltip"
-                                    title="מעקב אחר הזמנות שחרגו מתאריכי היעד">הזמנות מעוכבות</h5>
+                <a href="{% url 'production:delayed-orders' %}"
+                   class="text-decoration-none d-block h-100">
+                    <div class="card h-100 sb-module-card {% if badges.delayed_count %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <div class="d-flex align-items-center gap-3 mb-3">
+                                <span class="sb-stat-icon sb-danger"><i class="bi bi-exclamation-triangle"></i></span>
+                                <div>
+                                    <div class="text-muted small fw-semibold">טיפול דחוף</div>
+                                    <h5 class="mb-0 text-dark">הזמנות מעוכבות</h5>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-4">
+                                מעקב אחר הזמנות שחרגו מלוח הזמנים, הזמנות בסיכון וצווארי
+                                בקבוק בייצור.
+                            </p>
+                            <div class="mt-auto d-flex justify-content-between align-items-center">
+                                <span class="{% if badges.delayed_count %}text-danger{% else %}text-primary{% endif %} small fw-semibold">
+                                    כניסה לממשק <i class="bi bi-arrow-left"></i>
+                                </span>
+                                {% if badges.delayed_count %}
+                                    <span class="badge text-bg-danger rounded-pill">{{ badges.delayed_count }} באיחור</span>
+                                {% elif badges.at_risk_count %}
+                                    <span class="badge text-bg-warning rounded-pill">{{ badges.at_risk_count }} בסיכון</span>
+                                {% else %}
+                                    <span class="badge text-bg-success rounded-pill">תקין</span>
+                                {% endif %}
                             </div>
                         </div>
-                        <p class="text-muted small mb-4">
-                            מעקב אחר הזמנות שחרגו מלוח הזמנים ודורשות התייחסות מיידית
-                            למניעת עיכובים.
-                        </p>
-                        <div class="mt-auto">
-                            <span class="badge text-bg-light border rounded-pill px-3"
-                                  data-bs-toggle="tooltip"
-                                  title="מודול בפיתוח - יהיה זמין בגרסה הבאה">בקרוב</span>
-                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <!-- מחסן -->
             <div class="col-12 col-sm-6 col-xl-3">
-                <div class="card h-100 sb-module-card opacity-75">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <div class="d-flex align-items-center gap-3 mb-3">
-                            <span class="sb-stat-icon sb-success"><i class="bi bi-box-seam"></i></span>
-                            <div>
-                                <div class="text-muted small fw-semibold">ניהול מלאי</div>
-                                <h5 class="mb-0"
-                                    data-bs-toggle="tooltip"
-                                    title="ניהול מלאי חומרי גלם ומוצרים">מחסן</h5>
+                <a href="{% url 'production:warehouse-hub' %}"
+                   class="text-decoration-none d-block h-100">
+                    <div class="card h-100 sb-module-card border-primary-subtle">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <div class="d-flex align-items-center gap-3 mb-3">
+                                <span class="sb-stat-icon sb-success"><i class="bi bi-box-seam"></i></span>
+                                <div>
+                                    <div class="text-muted small fw-semibold">ניהול ליקוט ופרזול</div>
+                                    <h5 class="mb-0 text-dark">מחסן</h5>
+                                </div>
+                            </div>
+                            <p class="text-muted small mb-4">
+                                ניהול תעודות ליקוט, השלמת גוונים, הדפסות למחסנאי וריכוז
+                                דרישות פרזול.
+                            </p>
+                            <div class="mt-auto d-flex justify-content-between align-items-center">
+                                <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
+                                {% if badges.warehouse_pending_count %}
+                                    <span class="badge text-bg-warning rounded-pill">{{ badges.warehouse_pending_count }} לטיפול</span>
+                                {% else %}
+                                    <span class="badge text-bg-success rounded-pill">מעודכן</span>
+                                {% endif %}
                             </div>
                         </div>
-                        <p class="text-muted small mb-4">
-                            ניהול מלאי חומרי גלם, מוצרים מוכנים ובקרת כניסות ויציאות
-                            מהמחסן.
-                        </p>
-                        <div class="mt-auto">
-                            <span class="badge text-bg-light border rounded-pill px-3"
-                                  data-bs-toggle="tooltip"
-                                  title="מודול בפיתוח - יהיה זמין בגרסה הבאה">בקרוב</span>
-                        </div>
                     </div>
-                </div>
+                </a>
             </div>
         {% endif %}
     </div>

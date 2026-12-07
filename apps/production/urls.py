@@ -1,6 +1,11 @@
 from django.urls import path
 
 from . import views, cnc_views, puzzle_studio_views, label_printing
+from .dashboard_modules import (
+    analytics_dashboard_view,
+    delayed_orders_view,
+    warehouse_hub_view,
+)
 
 app_name = 'production'
 
@@ -59,5 +64,9 @@ urlpatterns = [
          name='puzzle-preset-delete'),
     path('puzzle-studio/api/prototype/save/', puzzle_studio_views.puzzle_prototype_save_api,
          name='puzzle-prototype-save'),
+
+    path('delayed/', delayed_orders_view, name='delayed-orders'),
+    path('warehouse-hub/', warehouse_hub_view, name='warehouse-hub'),
+    path('analytics/', analytics_dashboard_view, name='analytics-dashboard'),
 
 ]
