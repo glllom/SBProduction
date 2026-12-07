@@ -994,20 +994,20 @@
         const isFace = view === 'face';
         const svg = svgEl('svg', {
             viewBox: isFace ? '0 0 100 200' : '0 0 450 80',
-            width: isFace ? 36 : 135,
-            height: isFace ? 72 : 26,
-            class: 'border bg-white flex-shrink-0',
+            width: isFace ? 28 : 112,
+            height: isFace ? 56 : 20,
+            class: 'ps-thumb-svg flex-shrink-0',
         });
 
         if (isFace) {
             svg.appendChild(svgEl('rect', {
                 x: 0, y: 0, width: 80, height: 200,
-                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.2, 'stroke-dasharray': '4,3',
+                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.4, 'stroke-dasharray': '4,3',
             }));
         } else {
             svg.appendChild(svgEl('rect', {
                 x: 68, y: 10, width: 330, height: 60,
-                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.5, 'stroke-dasharray': '5,4',
+                fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.8, 'stroke-dasharray': '5,4',
             }));
         }
 
@@ -1093,23 +1093,20 @@
             const card = document.createElement('div');
             card.className = 'ps-preset-card' + (p.id === state.currentPresetId ? ' current' : '');
 
-            const thumbs = document.createElement('div');
-            thumbs.className = 'ps-preset-thumbs';
-            thumbs.setAttribute('dir', 'ltr');
             const faceBlocks = (p.blocks_config && p.blocks_config.face) || [];
             const sandBlocks = (p.blocks_config && p.blocks_config.sandwich) || [];
-            thumbs.append(
-                createPresetThumbSvg(faceBlocks, 'face'),
-                createPresetThumbSvg(sandBlocks, 'sandwich')
-            );
+
+            // עמודה 1 (ימין ב-RTL): טקסט, תגיות ותצוגה אופקית מתחת
+            const mainCol = document.createElement('div');
+            mainCol.className = 'ps-preset-main';
 
             const header = document.createElement('div');
-            header.className = 'd-flex align-items-start justify-content-between gap-2';
+            header.className = 'd-flex align-items-center justify-content-between gap-2';
             header.innerHTML = `
                 <div class="fw-bold small text-truncate" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
                 ${p.id === state.currentPresetId
                 ? '<span class="badge text-bg-primary flex-shrink-0">פתוח</span>'
-                : `<span class="badge text-bg-light border text-muted flex-shrink-0">${faceBlocks.length + sandBlocks.length} בלוקים</span>`}
+                : `<span class="badge text-bg-light border text-muted flex-shrink-0 ps-preset-count">${faceBlocks.length + sandBlocks.length} בלוקים</span>`}
             `;
 
             const badges = document.createElement('div');
@@ -1118,7 +1115,7 @@
             if (p.bom_slots && p.bom_slots.length) {
                 const uniqueProducts = [...new Set((p.bom_usages || []).map((u) => u.product_name))];
                 const b = document.createElement('span');
-                b.className = 'badge text-bg-info bg-opacity-25 text-dark border fw-normal';
+                b.className = 'badge text-bg-info bg-opacity-25 text-dark border fw-normal ps-preset-badge';
                 b.title = uniqueProducts.join(', ');
                 b.textContent = `BOM: ${p.bom_slots.map((s) => s.label).join(', ')} (${uniqueProducts.length})`;
                 badges.appendChild(b);
@@ -1126,7 +1123,7 @@
             if (p.customizer_ids && p.customizer_ids.length) {
                 const names = p.customizer_ids.map(getCustomizerName).filter(Boolean);
                 const b = document.createElement('span');
-                b.className = 'badge text-bg-primary bg-opacity-10 text-primary border fw-normal text-truncate';
+                b.className = 'badge text-bg-primary bg-opacity-10 text-primary border fw-normal text-truncate ps-preset-badge';
                 b.style.maxWidth = '100%';
                 b.title = names.join(', ');
                 b.textContent = `קסטומייזר: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`;
@@ -1134,21 +1131,36 @@
             }
             if ((!p.bom_slots || !p.bom_slots.length) && (!p.customizer_ids || !p.customizer_ids.length)) {
                 const b = document.createElement('span');
-                b.className = 'badge text-bg-light text-muted border fw-normal';
+                b.className = 'badge text-bg-light text-muted border fw-normal ps-preset-badge';
                 b.textContent = 'ללא שיוך';
                 badges.appendChild(b);
             }
 
-            card.append(thumbs, header);
+            mainCol.appendChild(header);
             if (p.description) {
                 const desc = document.createElement('div');
-                desc.className = 'text-muted text-truncate';
-                desc.style.fontSize = '0.74rem';
+                desc.className = 'text-muted text-truncate ps-preset-desc';
+                desc.title = p.description;
                 desc.textContent = p.description;
-                card.appendChild(desc);
+                mainCol.appendChild(desc);
             }
-            card.appendChild(badges);
+            mainCol.appendChild(badges);
 
+            const horizWrap = document.createElement('div');
+            horizWrap.className = 'ps-preset-thumb-h';
+            horizWrap.setAttribute('dir', 'ltr');
+            horizWrap.appendChild(createPresetThumbSvg(sandBlocks, 'sandwich'));
+            mainCol.appendChild(horizWrap);
+
+            // עמודה 2 (שמאל ב-RTL): תצוגה אנכית
+            const sideCol = document.createElement('div');
+            sideCol.className = 'ps-preset-thumb-v';
+            sideCol.setAttribute('dir', 'ltr');
+            sideCol.appendChild(createPresetThumbSvg(faceBlocks, 'face'));
+
+            card.append(mainCol, sideCol);
+
+            
             card.addEventListener('click', () => {
                 if (p.id !== state.currentPresetId && !confirmDiscardIfDirty()) return;
                 loadPresetById(p.id);
