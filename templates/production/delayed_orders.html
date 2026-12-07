@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}הזמנות מעוכבות ובסיכון{% endblock %}
+{% block page_title %}הזמנות מעוכבות ובסיכון{% endblock %}
+{% block content %}
+    <!-- כרטיסי KPI -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <a href="?mode=overdue" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-danger) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">באיחור קריטי</span>
+                            <i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-danger">{{ kpi.overdue_orders }}</div>
+                        <div class="small text-muted">{{ kpi.overdue_doors }} דלתות פתוחות באיחור</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?mode=risk" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-warning) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">בסיכון ({{ at_risk_days }} ימים קרובים)</span>
+                            <i class="bi bi-clock-history text-warning fs-5"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-dark">{{ kpi.at_risk_orders }}</div>
+                        <div class="small text-muted">יעד עד {{ risk_limit|date:"d/m/Y" }}</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?mode=paint" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid #6f42c1 !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">חריגת סיום צביעה</span>
+                            <i class="bi bi-palette-fill fs-5" style="color: #6f42c1;"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-dark">{{ kpi.paint_overdue }}</div>
+                        <div class="small text-muted">חרגו מתאריך צבע מתוכנן</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?mode=anomaly" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-primary) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">חריגות מסלול (דילוגים)</span>
+                            <i class="bi bi-sign-turn-slight-left-fill fs-5"
+                               style="color: var(--sb-primary)"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-dark">{{ kpi.anomaly_orders }}</div>
+                        <div class="small text-muted">תחנות שדולגו ללא סריקה</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    </div>
+    <!-- סרגל סינון וחיפוש -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body py-3">
+            <form method="get" class="row g-2 align-items-center">
+                <div class="col-lg-5">
+                    <div class="btn-group btn-group-sm flex-wrap" role="group">
+                        <a href="?mode=all&q={{ search_q|urlencode }}&status={{ status_filter }}"
+                           class="btn {% if filter_mode == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                            כל ההתראות
+                        </a>
+                        <a href="?mode=overdue&q={{ search_q|urlencode }}&status={{ status_filter }}"
+                           class="btn {% if filter_mode == 'overdue' %}btn-danger{% else %}btn-outline-danger{% endif %}">
+                            באיחור ({{ kpi.overdue_orders }})
+                        </a>
+                        <a href="?mode=risk&q={{ search_q|urlencode }}&status={{ status_filter }}"
+                           class="btn {% if filter_mode == 'risk' %}btn-warning{% else %}btn-outline-secondary{% endif %}">
+                            בסיכון ({{ kpi.at_risk_orders }})
+                        </a>
+                        <a href="?mode=paint&q={{ search_q|urlencode }}&status={{ status_filter }}"
+                           class="btn {% if filter_mode == 'paint' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                            צביעה ({{ kpi.paint_overdue }})
+                        </a>
+                        <a href="?mode=anomaly&q={{ search_q|urlencode }}&status={{ status_filter }}"
+                           class="btn {% if filter_mode == 'anomaly' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">
+                            דילוגים ({{ kpi.anomaly_orders }})
+                        </a>
+                    </div>
+                    <input type="hidden" name="mode" value="{{ filter_mode }}">
+                </div>
+                <div class="col-md-3">
+                    <select name="status"
+                            class="form-select form-select-sm no-select2"
+                            onchange="this.form.submit()">
+                        <option value="">כל הסטטוסים הפעילים</option>
+                        {% for code, label in status_choices %}
+                            <option value="{{ code }}" {% if status_filter == code %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <div class="input-group input-group-sm">
+                        <input type="text"
+                               name="q"
+                               value="{{ search_q }}"
+                               class="form-control"
+                               placeholder="חיפוש מספר הזמנה או לקוח...">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-search"></i>
+                        </button>
+                        {% if search_q or status_filter or filter_mode != 'all' %}
+                            <a href="{% url 'production:delayed-orders' %}"
+                               class="btn btn-outline-secondary"
+                               title="נקה">
+                                <i class="bi bi-x-lg"></i>
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="row g-4">
+        <!-- טבלת הזמנות -->
+        <div class="{% if top_bottlenecks %}col-xl-9{% else %}col-12{% endif %}">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <span class="fw-bold">
+                        <i class="bi bi-exclamation-triangle text-danger me-1"></i>
+                        הזמנות לטיפול דחוף ({{ rows|length }})
+                    </span>
+                    <span class="small text-muted">נכון לתאריך {{ today|date:"d/m/Y" }}</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>הזמנה / לקוח</th>
+                                <th>סטטוס</th>
+                                <th>יעד סיום</th>
+                                <th>יעד צבע</th>
+                                <th class="text-center">דלתות</th>
+                                <th style="min-width: 140px;">התקדמות</th>
+                                <th>תחנה מעכבת</th>
+                                <th class="text-end">פעולות</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in rows %}
+                                <tr>
+                                    <td>
+                                        <a href="{{ row.order_url }}"
+                                           class="fw-bold text-decoration-none text-dark">
+                                            #{{ row.order.order_number }}
+                                        </a>
+                                        <div class="text-muted text-truncate" style="max-width: 190px;">{{ row.order.customer|default:"ללא לקוח" }}</div>
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-light border">{{ row.order.get_status_display }}</span>
+                                        {% if row.has_anomaly %}
+                                            <div class="mt-1">
+                                                <span class="badge text-bg-warning"
+                                                      title="דולג: {{ row.bypassed_names|join:', ' }}">
+                                                    <i class="bi bi-skip-forward-fill me-1"></i>דילוג תחנה
+                                                </span>
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold">{{ row.order.completion_date|date:"d/m/Y"|default:"-" }}</div>
+                                        <span class="badge {% if row.severity == 'danger' %}text-bg-danger{% elif row.severity == 'warning' %}text-bg-warning{% else %}text-bg-info text-white{% endif %}">
+                                            {{ row.deadline_label }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {% if row.order.painting_completion_date %}
+                                            <span class="{% if row.is_paint_overdue %}text-danger fw-bold{% else %}text-muted{% endif %}">
+                                                {{ row.order.painting_completion_date|date:"d/m/Y" }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center fw-bold">{{ row.active_doors }}</td>
+                                    <td>
+                                        {% if row.total_steps %}
+                                            <div class="d-flex justify-content-between mb-1">
+                                                <span class="fw-semibold">{{ row.progress_pct }}%</span>
+                                                <span class="text-muted">{{ row.done_steps }}/{{ row.total_steps }}</span>
+                                            </div>
+                                            <div class="progress" style="height: 6px;">
+                                                <div class="progress-bar {% if row.is_overdue %}bg-danger{% else %}bg-primary{% endif %}"
+                                                     style="width: {{ row.progress_pct }}%"></div>
+                                            </div>
+                                        {% else %}
+                                            <span class="text-muted">טרם הופעל מעקב</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if row.bottleneck_station %}
+                                            <span class="fw-semibold">{{ row.bottleneck_station }}</span>
+                                            <span class="text-muted">({{ row.bottleneck_qty }} יח')</span>
+                                        {% else %}
+                                            <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        <a href="{{ row.tracking_url }}"
+                                           class="btn btn-sm btn-outline-primary"
+                                           title="מעקב תחנות">
+                                            <i class="bi bi-kanban"></i>
+                                        </a>
+                                        <a href="{{ row.order_url }}"
+                                           class="btn btn-sm btn-outline-secondary"
+                                           title="כרטיס הזמנה">
+                                            <i class="bi bi-box-arrow-up-left"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="8" class="text-center py-5 text-muted">
+                                        <i class="bi bi-check-circle-fill text-success fs-2 d-block mb-2"></i>
+                                        אין הזמנות מעוכבות או בסיכון בסינון הנוכחי. כל ההזמנות עומדות בלוחות הזמנים!
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {% if top_bottlenecks %}
+            <!-- צווארי בקבוק עיקריים -->
+            <div class="col-xl-3">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-white py-3 fw-bold">
+                        <i class="bi bi-funnel-fill text-danger me-1"></i>
+                        צווארי בקבוק באיחורים
+                    </div>
+                    <div class="list-group list-group-flush small">
+                        {% for bn in top_bottlenecks %}
+                            <div class="list-group-item d-flex justify-content-between align-items-center py-2">
+                                <span class="fw-semibold">{{ bn.station }}</span>
+                                <span class="badge rounded-pill text-bg-danger">{{ bn.orders_count }} הזמנות</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

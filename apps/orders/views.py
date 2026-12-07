@@ -16,6 +16,7 @@ from django.views.generic.edit import FormMixin
 from rest_framework import viewsets, permissions
 
 from apps.catalog.models import ProductFamily, Series, ProductType
+from apps.production.dashboard_modules import get_dashboard_card_badges
 from .forms import OrderForm, OrderItemsGroupForm, OrderItemForm
 from .models import (
     Order, OrderItemsGroup, OrderItem, OrderChangeLog,
@@ -149,6 +150,11 @@ class OrderItemUpdateView(LoginRequiredMixin, UpdateView):
 class DashboardView(LoginRequiredMixin, TemplateView):
     template_name = 'dashboard.html'
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['badges'] = get_dashboard_card_badges()
+        return ctx
+
 
 class OrderListView(LoginRequiredMixin, ListView):
     model = Order
@@ -273,7 +279,7 @@ class OrderDetailView(LoginRequiredMixin, DetailView):
             order_batches.append(entry)
 
         context['order_batches'] = order_batches
-        
+
         context['saved_specifications'] = GroupSpecification.objects.all().select_related(
             'product', 'product__product_family__product_type', 'product__product_family',
             'series', 'front', 'basic_color_frames', 'created_by'

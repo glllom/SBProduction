@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+{% block title %}סטטיסטיקה ודוחות ייצור{% endblock %}
+{% block page_title %}סטטיסטיקה וביצועי מפעל{% endblock %}
+{% block content %}
+    <!-- בחירת טווח זמן -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="?period=30d"
+               class="btn {% if period == '30d' %}btn-primary{% else %}btn-outline-secondary{% endif %}">30 ימים
+            אחרונים</a>
+            <a href="?period=90d"
+               class="btn {% if period == '90d' %}btn-primary{% else %}btn-outline-secondary{% endif %}">90 ימים</a>
+            <a href="?period=year"
+               class="btn {% if period == 'year' %}btn-primary{% else %}btn-outline-secondary{% endif %}">השנה
+            הנוכחית</a>
+            <a href="?period=all"
+               class="btn {% if period == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">כל הזמנים</a>
+        </div>
+        <div class="small text-muted">
+            {% if start_date %}
+                מציג נתונים מתאריך <strong>{{ start_date|date:"d/m/Y" }}</strong> ועד היום
+            {% else %}
+                מציג נתונים מצטברים מתחילת הפעילות
+            {% endif %}
+        </div>
+    </div>
+    <!-- כרטיסי KPI -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">הזמנות בתקופה</span>
+                        <i class="bi bi-receipt-cutoff fs-5" style="color: var(--sb-primary);"></i>
+                    </div>
+                    <div class="fs-3 fw-bold">{{ kpi.total_orders }}</div>
+                    <div class="small text-muted">מתוכן {{ kpi.completed_orders }} הושלמו</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">סה"כ דלתות</span>
+                        <i class="bi bi-door-closed fs-5" style="color: var(--sb-primary);"></i>
+                    </div>
+                    <div class="fs-3 fw-bold">{{ kpi.total_doors }}</div>
+                    <div class="small text-muted">ממוצע {{ kpi.avg_doors_per_order }} דלתות להזמנה</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">עמידה בלוחות זמנים</span>
+                        <i class="bi bi-speedometer2 fs-5 {% if kpi.on_time_pct >= 85 %}text-success{% else %}text-warning{% endif %}"></i>
+                    </div>
+                    <div class="fs-3 fw-bold {% if kpi.on_time_pct >= 85 %}text-success{% else %}text-warning{% endif %}">
+                        {{ kpi.on_time_pct }}%
+                    </div>
+                    <div class="small text-muted">{{ kpi.overdue_now }} הזמנות פעילות באיחור</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">פעולות תחנה שהושלמו</span>
+                        <i class="bi bi-check2-all text-success fs-5"></i>
+                    </div>
+                    <div class="fs-3 fw-bold">{{ kpi.completed_scans }}</div>
+                    <div class="small text-muted">סריקות ודיווחי עמדות בתקופה</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- שורת גרפים 1: מגמה חודשית + עומס תחנות נוכחי -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-graph-up me-1" style="color: var(--sb-primary);"></i>
+                    מגמת כניסת הזמנות ודלתות לפי חודש
+                </div>
+                <div class="card-body">
+                    <canvas id="trendChart" height="125"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-bar-chart-steps me-1 text-warning"></i>
+                    עומס תחנות נוכחי ברצפת הייצור (ממתין לביצוע)
+                </div>
+                <div class="card-body">
+                    <canvas id="stationsChart" height="165"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- שורת גרפים 2: סדרות + משפחות מוצרים -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-pie-chart me-1" style="color: var(--sb-primary);"></i>
+                    התפלגות דלתות לפי סדרות עיצוב
+                </div>
+                <div class="card-body d-flex align-items-center justify-content-center">
+                    <div style="max-width: 310px; width: 100%;">
+                        <canvas id="seriesChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-bar-chart-line me-1" style="color: var(--sb-primary);"></i>
+                    התפלגות דלתות לפי משפחת מוצרים
+                </div>
+                <div class="card-body">
+                    <canvas id="typesChart" height="145"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- טבלאות עומק: דגמים מובילים + לקוחות + סטטוסים -->
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-award me-1" style="color: var(--sb-primary);"></i>
+                    10 הדגמים המובילים בתקופה
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>דגם</th>
+                                <th class="text-center">דלתות</th>
+                                <th class="text-center">הזמנות</th>
+                                <th class="text-end">נתח</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for f in top_families %}
+                                <tr>
+                                    <td class="fw-semibold">{{ f.name }}</td>
+                                    <td class="text-center fw-bold">{{ f.doors }}</td>
+                                    <td class="text-center text-muted">{{ f.orders_cnt }}</td>
+                                    <td class="text-end">{{ f.share_pct }}%</td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="4" class="text-center py-4 text-muted">אין נתונים בתקופה זו.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-people me-1" style="color: var(--sb-primary);"></i>
+                    לקוחות מובילים
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>לקוח</th>
+                                <th class="text-center">הזמנות</th>
+                                <th class="text-center">דלתות</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for c in top_customers %}
+                                <tr>
+                                    <td class="fw-semibold text-truncate" style="max-width: 180px;">{{ c.customer }}</td>
+                                    <td class="text-center text-muted">{{ c.orders_cnt }}</td>
+                                    <td class="text-center fw-bold">{{ c.doors }}</td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="3" class="text-center py-4 text-muted">אין נתונים בתקופה זו.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 fw-bold">
+                    <i class="bi bi-activity me-1" style="color: var(--sb-primary);"></i>
+                    הזמנות פעילות לפי סטטוס
+                </div>
+                <div class="list-group list-group-flush small">
+                    {% for st in status_breakdown %}
+                        <div class="list-group-item d-flex justify-content-between align-items-center py-2">
+                            <span>{{ st.label }}</span>
+                            <span class="badge rounded-pill text-bg-light border fw-bold">{{ st.count }}</span>
+                        </div>
+                    {% empty %}
+                        <div class="p-4 text-center text-muted">אין הזמנות פעילות כעת.</div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {{ trend_chart|json_script:"sb-trend-data" }}
+    {{ series_chart|json_script:"sb-series-data" }}
+    {{ types_chart|json_script:"sb-types-data" }}
+    {{ stations_chart|json_script:"sb-stations-data" }}
+{% endblock %}
+{% block extra_js %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            Chart.defaults.font.family = "'Heebo', sans-serif";
+            const palette = ['#157485', '#2b8a9e', '#48a6b9', '#e09f3e', '#d9534f', '#5c7cfa', '#40c057', '#868e96'];
+
+            const trendData = JSON.parse(document.getElementById('sb-trend-data').textContent);
+            const seriesData = JSON.parse(document.getElementById('sb-series-data').textContent);
+            const typesData = JSON.parse(document.getElementById('sb-types-data').textContent);
+            const stationsData = JSON.parse(document.getElementById('sb-stations-data').textContent);
+
+            new Chart(document.getElementById('trendChart'), {
+                type: 'bar',
+                data: {
+                    labels: trendData.labels,
+                    datasets: [
+                        {
+                            label: 'דלתות',
+                            data: trendData.doors,
+                            backgroundColor: 'rgba(21, 116, 133, 0.78)',
+                            borderRadius: 6,
+                            yAxisID: 'y',
+                        },
+                        {
+                            label: 'הזמנות',
+                            data: trendData.orders,
+                            type: 'line',
+                            borderColor: '#e09f3e',
+                            backgroundColor: '#e09f3e',
+                            tension: 0.3,
+                            yAxisID: 'y1',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {legend: {position: 'bottom'}},
+                    scales: {
+                        y: {beginAtZero: true, position: 'right', title: {display: true, text: 'דלתות'}},
+                        y1: {
+                            beginAtZero: true,
+                            position: 'left',
+                            grid: {drawOnChartArea: false},
+                            title: {display: true, text: 'הזמנות'}
+                        }
+                    }
+                }
+            });
+
+            new Chart(document.getElementById('stationsChart'), {
+                type: 'bar',
+                data: {
+                    labels: stationsData.labels,
+                    datasets: [{
+                        label: 'יחידות בהמתנה',
+                        data: stationsData.values,
+                        backgroundColor: '#2b8a9e',
+                        borderRadius: 5,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    plugins: {legend: {display: false}},
+                    scales: {x: {beginAtZero: true}}
+                }
+            });
+
+            new Chart(document.getElementById('seriesChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: seriesData.labels,
+                    datasets: [{
+                        data: seriesData.values,
+                        backgroundColor: palette,
+                        borderWidth: 1,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {legend: {position: 'bottom'}}
+                }
+            });
+
+            new Chart(document.getElementById('typesChart'), {
+                type: 'bar',
+                data: {
+                    labels: typesData.labels,
+                    datasets: [{
+                        label: 'דלתות',
+                        data: typesData.values,
+                        backgroundColor: '#157485',
+                        borderRadius: 6,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    plugins: {legend: {display: false}},
+                    scales: {x: {beginAtZero: true}}
+                }
+            });
+        });
+    </script>
+{% endblock %}

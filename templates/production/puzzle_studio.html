@@ -281,6 +281,74 @@
             font-family: monospace;
             color: #94a3b8;
         }
+
+        .ps-preset-card {
+            display: flex;
+            align-items: stretch;
+            gap: 0.65rem;
+            height: 100%;
+            padding: 0.65rem 0.75rem;
+            background: #ffffff;
+            border: 1px solid #d5e0de;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+
+        .ps-preset-card:hover {
+            border-color: #157485;
+            background: #f8fcfc;
+            box-shadow: 0 3px 10px rgba(21, 116, 133, 0.10);
+        }
+
+        .ps-preset-card.current {
+            border-color: #157485;
+            background: #eef7f8;
+            box-shadow: 0 0 0 2px rgba(21, 116, 133, 0.16);
+        }
+
+        .ps-preset-main {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-width: 0;
+            gap: 0.3rem;
+        }
+
+        .ps-preset-desc {
+            font-size: 0.72rem;
+            line-height: 1.25;
+        }
+
+        .ps-preset-count,
+        .ps-preset-badge {
+            font-size: 0.68rem;
+        }
+
+        .ps-preset-thumb-h {
+            margin-top: auto;
+            padding-top: 0.35rem;
+            display: flex;
+            justify-content: flex-end; /* יישור לימין מתחת לטקסט ב-RTL */
+            align-items: center;
+        }
+
+        .ps-preset-thumb-v {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            padding-inline-start: 0.6rem;
+            border-inline-start: 1px solid #e6eeec;
+        }
+
+        .ps-thumb-svg {
+            display: block;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+        }
+
     </style>
     <div id="puzzle-studio-root"
          data-save-preset-url="{% url 'production:puzzle-preset-save' %}"

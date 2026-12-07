@@ -50,6 +50,12 @@ ARTICLE_META: Dict[str, Dict[str, str]] = {
         'icon': 'bi-printer',
         'summary': 'הדפסת BarTender, עמדת קיוסק קנטים, מעקב סריקות ופתרון תקלות נפוצות.',
     },
+    '06_products_catalog': {
+        'title': 'קטלוג מוצרים, סדרות ודגמים',
+        'short_title': 'קטלוג מוצרים וסדרות',
+        'icon': 'bi-door-open',
+        'summary': 'סקירה למכירות של סדרות העיצוב, משפחות המוצרים והדגמים במערכת.',
+    },
 }
 
 _HEADING_RE = re.compile(r'^(#{1,4})\s+(.+?)\s*$')

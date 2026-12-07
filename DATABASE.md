@@ -1,516 +1,199 @@
-# Архитектура базы данных SBProduction
+# Схема базы данных SBProduction
 
-База данных разделена на 5 Django-приложений со строгим однонаправленным графом зависимостей (без циклических ссылок):
+Актуальное описание таблиц, связей, ключевых полей и форматов JSON-структур по всем приложениям проекта (`accounts`,
+`catalog`, `engineering`, `orders`, `production`).
 
-```text
-accounts
-catalog  <--  engineering  <--  orders  <--  production
+> **Правило единиц измерения:** все линейные размеры, толщины, зазоры и высоты в таблицах и JSON-полях хранятся строго
+> **в сантиметрах (см)**.
+
+---
+
+## 1. Схема связей между приложениями (ER-обзор)
+
 ```
-
-* **`accounts`** — пользователи и роли доступа.
-* **`catalog`** — коммерческий каталог (иерархия товаров, материалы, фурнитура, кастомизаторы).
-* **`engineering`** — инженерные правила (JSON), спецификации материалов (`BOM`), стандарты высот, маршруты, станции, ЧПУ-макросы и SVG-пазлы.
-* **`orders`** — коммерческие заказы, группы изделий, позиции (двери/коробки), сохранённые шаблоны и накладная склада.
-* **`production`** — расчётные снимки спецификаций, наклейки ЧПУ (`BarTender`), трекинг прохождения станций и производственные журналы.
-
----
-
-## 1. Ключевые инварианты данных
-
-1. **Единицы измерения:**
-   * В `orders`, `engineering` и `OrderSpecificationSnapshot` все геометрические размеры, зазоры, допуски, толщина деревянного канта и высоты фурнитуры хранятся **в положительных сантиметрах (см)**.
-   * Отрицательные значения допускаются только для `lock_height` (отсчёт от низа полотна) и `double_leaf_overlap`.
-   * В `catalog.Material` стандартные габариты листа/профиля (`thickness`, `length`, `width`) хранятся **в миллиметрах (мм)**.
-   * В `production.DoorLabel` габариты для ЧПУ и BarTender переведены **в миллиметры (мм)** (единственная точка конвертации — `DoorLabelGenerator._cm_to_mm`).
-2. **Расширяемость без миграций БД:**
-   * Поля `ProductionStation.target_machine`, `ProductionStation.report_handler` и `Customizer.plugin_code` хранят строковые коды (`CharField` без жёстких `choices` на уровне БД). Допустимые значения подтягиваются динамически из реестров `MachineRegistry`, `ReportRegistry` и `CustomizerPluginRegistry`.
-3. **Наследованные имена таблиц (`db_table`):**
-   * При выделении `apps/engineering` часть таблиц сохранила исторические имена `production_*` (например, `production_bom`, `production_productionstation`), чтобы миграция прошла без переноса данных.
-
----
-
-## 2. ER-диаграмма: Каталог и Инжиниринг (`catalog` + `engineering`)
-
-```mermaid
-erDiagram
-    %% ===== CATALOG =====
-    PRODUCT_TYPE {
-        int id PK
-        string code UK
-        string name UK
-        bool active
-    }
-
-    PRODUCT_FAMILY {
-        int id PK
-        int product_type_id FK
-        string code UK
-        string name
-        bool has_door
-        bool has_frame
-        bool has_handle
-        bool supports_split_installation
-        float thickness "см"
-        string allowed_direction "BOTH|IN_ONLY|OUT_ONLY"
-    }
-
-    SERIES {
-        int id PK
-        string code UK
-        string name UK
-        bool active
-    }
-
-    FRONT {
-        int id PK
-        int series_id FK
-        string name
-        string code
-        string finish_type "PAINT|NO_PAINT|FORMICA"
-    }
-
-    PRODUCT_MODEL {
-        int id PK
-        string code UK
-        string name
-        int product_family_id FK
-        int series_id FK
-        int parent_model_id FK "наследование BOM и правил"
-        bool active
-    }
-
-    COLOR {
-        int id PK
-        string name
-        string code
-        bool active
-    }
-
-    MATERIAL {
-        int id PK
-        string sku UK
-        string name
-        string common_name
-        string material_type
-        decimal thickness "мм"
-        decimal length "мм"
-        decimal width "мм"
-        int color_id FK
-        int outward_substitute_id FK "замена при OUT"
-        decimal price_per_unit
-    }
-
-    MACHINING_FEATURE {
-        int id PK
-        string code UK
-        string name
-        string affects_role
-    }
-
-    HARDWARE {
-        int id PK
-        string sku UK
-        string name
-        string role "LOCK|CYLINDER|HANDLE|HINGE|OTHER"
-        string common_name
-        string rule_tag "правило расчёта склада"
-        int color_id FK
-        int machining_feature_id FK
-        bool is_warehouse_item
-        string par1_value "доп. параметры 1..3"
-    }
-
-    CUSTOMIZER {
-        int id PK
-        string code UK
-        string name
-        string tag "теги для отчётов и фильтров"
-        string plugin_code "код плагина из CustomizerPluginRegistry"
-        json bom_overrides "переопределение слотов BOM"
-        int hardware_id FK
-        int outward_replacement_id FK "автозамена при OUT"
-        bool hidden_in_sales
-        string par1_label "параметры par1..par5"
-    }
-
-    %% ===== ENGINEERING =====
-    PRODUCT_ENGINEERING_RULE {
-        int id PK
-        int product_family_id FK "nullable"
-        int product_model_id FK "nullable"
-        json rules "зазоры, допуски, лимиты CNC, коэфф. раскроя (см)"
-    }
-
-    BOM {
-        int id PK
-        int product_id FK "OneToOne -> ProductModel"
-        int covering_id FK "Material + Decimal consumption"
-        int base_id FK "Material + Decimal consumption"
-        int filling_id FK "Material + Decimal consumption"
-        int panel_frame_id FK "Material + Decimal consumption"
-        int casing_id FK "Material + Decimal consumption"
-        int frame_id FK "Material + Decimal consumption"
-        int lock_id FK "Hardware"
-        int hinges_id FK "Hardware"
-        int filling_preset_id FK "PuzzlePreset (4 слота)"
-    }
-
-    PRODUCTION_STATION {
-        int id PK
-        string code UK
-        string name
-        int order
-        int specification_type "0=NONE, 1-3=LABELS, 10=REPORT"
-        string report_handler "код из ReportRegistry"
-        string target_machine "код из MachineRegistry"
-        int alternative_station_id FK "перенос при перегрузе / габаритах"
-        string template_name
-        bool is_phase1
-        bool active
-    }
-
-    PRODUCTION_ROUTE {
-        int id PK
-        string name
-        bool active
-    }
-
-    PRODUCTION_ROUTE_STEP {
-        int id PK
-        int route_id FK
-        int station_id FK
-        int order
-    }
-
-    CUSTOMIZER_PRODUCTION_STATION {
-        int id PK
-        int customizer_id FK
-        int station_id FK
-        bool force_alternative_machine
-    }
-
-    LOCK_STANDARD_HEIGHT {
-        int id PK
-        float base_door_height "см"
-        float base_lock_height "см"
-        float step "см"
-        float alignment_tolerance "см"
-    }
-
-    HINGE_STANDARD_HEIGHT {
-        int id PK
-        float min_height "см"
-        float max_height "см"
-        float value1 "value1..value5 (см)"
-        int hinge_count
-    }
-
-    PUZZLE_PRESET {
-        int id PK
-        string name
-        json blocks_config "геометрия SVG-блоков"
-    }
-
-    %% Связи Catalog
-    PRODUCT_TYPE ||--o{ PRODUCT_FAMILY : "содержит"
-    PRODUCT_FAMILY ||--o{ PRODUCT_MODEL : "определяет"
-    SERIES ||--o{ FRONT : "имеет фасады"
-    SERIES ||--o{ PRODUCT_MODEL : "определяет"
-    PRODUCT_MODEL ||--o{ PRODUCT_MODEL : "parent_model"
-    PRODUCT_MODEL }o--o{ CUSTOMIZER : "required_customizers"
-    COLOR ||--o{ MATERIAL : "цвет"
-    COLOR ||--o{ HARDWARE : "цвет"
-    MATERIAL ||--o{ MATERIAL : "outward_substitute"
-    MACHINING_FEATURE ||--o{ HARDWARE : "макрос обработки"
-    HARDWARE ||--o{ CUSTOMIZER : "связанная фурнитура"
-    CUSTOMIZER ||--o{ CUSTOMIZER : "outward_replacement"
-
-    %% Связи Engineering
-    PRODUCT_FAMILY ||--o| PRODUCT_ENGINEERING_RULE : "базовые правила"
-    PRODUCT_MODEL ||--o| PRODUCT_ENGINEERING_RULE : "переопределения"
-    PRODUCT_MODEL ||--o| BOM : "спецификация"
-    MATERIAL ||--o{ BOM : "слоты материалов"
-    HARDWARE ||--o{ BOM : "базовая фурнитура"
-    PUZZLE_PRESET ||--o{ BOM : "SVG пресеты"
-    PRODUCTION_ROUTE }o--o{ PRODUCT_MODEL : "маршруты модели"
-    PRODUCTION_ROUTE ||--|{ PRODUCTION_ROUTE_STEP : "шаги"
-    PRODUCTION_STATION ||--o{ PRODUCTION_ROUTE_STEP : "станция"
-    PRODUCTION_STATION ||--o{ PRODUCTION_STATION : "alternative_station"
-    CUSTOMIZER ||--o{ CUSTOMIZER_PRODUCTION_STATION : "правила маршрута"
-    PRODUCTION_STATION ||--o{ CUSTOMIZER_PRODUCTION_STATION : "целевая станция"
-    PRODUCT_FAMILY }o--o{ LOCK_STANDARD_HEIGHT : "стандарты замков"
-    HARDWARE }o--o{ LOCK_STANDARD_HEIGHT : "замки"
-    PRODUCT_FAMILY }o--o{ HINGE_STANDARD_HEIGHT : "стандарты петель"
-    HARDWARE }o--o{ HINGE_STANDARD_HEIGHT : "петли"
+┌────────────────────────────────────────────────────────────────────────────┐
+│                                 catalog                                    │
+│  ProductType ──< ProductFamily ──< ProductModel >── Series ──< Front       │
+│                         │               │                                  │
+│                         │               ├──< Customizer (par1..5, JSON)    │
+│                         ▼               ├──< Material (substitutes JSON)   │
+│  MachiningFeature <── Hardware (substitutes JSON, rule_tag, par1..3)       │
+└─────────────────────────┬───────────────┬──────────────────────────────────┘
+                          │               │
+                          ▼               ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│                               engineering                                  │
+│  ProductEngineeringRule (1:1 ProductFamily, JSON rules)                    │
+│  BOM (1:1 ProductModel) ──> Material / Hardware / PuzzlePreset             │
+│  LockStandardHeight / HingeStandardHeight (M2M ProductFamily & Hardware)   │
+│  ProductionRoute ──< ProductionRouteStep >── ProductionStation             │
+│  HardwareMacroFile / CustomizerMacroFile / FrontEngravingFile / Perimeter  │
+└─────────────────────────────────────────┬──────────────────────────────────┘
+                                          │
+                                          ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│                                  orders                                    │
+│  Order ──< OrderItemsGroup (batch_number, split, special_detail)           │
+│    │             │                                                         │
+│    │             ├──< OrderItemsGroupCustomizer (par1..5)                  │
+│    │             └──< OrderItem (width, height, direction, opening...)     │
+│    │                                                                       │
+│    ├──< OrderWarehouseSlip (DRAFT/LOCKED) ──< OrderWarehouseItem           │
+│    └──< OrderChangeLog                                                     │
+└─────────────────────────────────────────┬──────────────────────────────────┘
+                                          │
+                                          ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│                                production                                  │
+│  OrderSpecificationSnapshot (PHASE1 / PHASE2 JSON)                         │
+│  DoorLabel (label_type 0/1/2, leaf_role, cnc_command, print_count)         │
+│  ItemStationProgress (PENDING / IN_PROGRESS / COMPLETED / SKIPPED)         │
+│  StationScanAuditLog / OrderStationNote / StationDailySheetLog             │
+└────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. ER-диаграмма: Заказы и Производство (`orders` + `production`)
+## 2. Приложение `catalog` — Каталог, материалы, фурнитура и кастомизаторы
 
-```mermaid
-erDiagram
-    %% ===== ACCOUNTS =====
-    USER {
-        int id PK
-        string username UK
-        string role "ADMIN / менеджер / оператор"
+### 2.1. Иерархия продукции
+
+| Модель          | Таблица БД              | Ключевые поля                                                                                                                                                                                                           | Назначение и бизнес-логика                                                                                                                                            |
+|:----------------|:------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ProductType`   | `catalog_producttype`   | `code` (unique), `name` (unique), `description`, `active`                                                                                                                                                               | Верхний уровень каталога (*משפחת מוצרים* в продажах).                                                                                                                 |
+| `ProductFamily` | `catalog_productfamily` | `product_type` (FK), `code` (unique), `name`, `has_door`, `has_frame`, `has_handle`, `supports_split_installation`, `allowed_direction` (`BOTH`/`IN_ONLY`/`OUT_ONLY`), `default_value_for_frame`, `thickness`, `active` | Конструктивный тип двери (*דגם* в продажах). Определяет состав комплекта, поддержку раздельного монтажа (Фаза А/Б) и допустимое направление открывания.               |
+| `Series`        | `catalog_series`        | `code` (unique), `name` (unique), `description`, `active`                                                                                                                                                               | Дизайнерская линейка (`AQUA`, `LINEA`, `CORE`, `PRIME`, `NOBLE`, `MONOLITH`, `HERITAGE`).                                                                             |
+| `Front`         | `catalog_front`         | `series` (FK), `code`, `name`, `finish_type` (`PAINT`/`NO_PAINT`/`FORMICA`), `active`                                                                                                                                   | Вариант отделки/фрезеровки фасада внутри серии. `finish_type` определяет, проходит ли полотно покраску.                                                               |
+| `ProductModel`  | `catalog_productmodel`  | `code` (unique), `name`, `product_family` (FK), `series` (FK), `parent_model` (FK self, nullable), `required_customizers` (M2M `Customizer`), `active`                                                                  | Уникальное пересечение `ProductFamily × Series` (*תת-דגם*). Если у модели нет своего `BOM`, наследует `effective_bom` и обязательные кастомизаторы от `parent_model`. |
+
+### 2.2. Материалы, фурнитура и кастомизаторы
+
+| Модель             | Таблица БД                 | Ключевые поля                                                                                                                                                                                                                                                                                                                             | Назначение и бизнес-логика                                                                                                                                                                                   |
+|:-------------------|:---------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Color`            | `catalog_color`            | `name`, `code`, `description`, `active`                                                                                                                                                                                                                                                                                                   | Справочник цветов/оттенков для коробок, материалов и фурнитуры.                                                                                                                                              |
+| `Material`         | `catalog_material`         | `sku` (unique), `name`, `common_name`, `material_type`, `thickness`, `length`, `width`, `color` (FK), `price_per_unit`, `unit_of_measure`, `substitutes` (JSON)                                                                                                                                                                           | Листы, коробки, наличники, наполнители, канты и профили. Группировка по `common_name` + `color` используется для автоподбора форматов листов и толщины коробок.                                              |
+| `Hardware`         | `catalog_hardware`         | `sku` (unique), `name`, `role` (`LOCK`/`CYLINDER`/`HANDLE`/`HINGE`/`OTHER`), `common_name`, `color` (FK), `machining_feature` (FK), `rule_tag`, `par1..3` (`label`/`value`/`desc`), `substitutes` (JSON), `is_warehouse_item`, `product_types` (M2M), `product_families` (M2M), `product_models` (M2M), `components` (M2M self), `active` | Справочник фурнитуры. Поле `rule_tag` управляет расчётом для склада (`STANDARD`, `MATCH_LEAF_WIDTH`, `MATCH_LEAF_HEIGHT`, `PERIMETER_METERS`, `HEIGHT_METERS`, `ONLY_IF_*`, `BUNDLE`, `CONDITIONAL_BUNDLE`). |
+| `MachiningFeature` | `catalog_machiningfeature` | `code` (unique), `name`, `affects_role`                                                                                                                                                                                                                                                                                                   | Признак особой ЧПУ-обработки для подмены файла макроса замка или петель (`HardwareMacroFile`).                                                                                                               |
+| `Customizer`       | `customizers`              | `code` (unique), `name`, `tag`, `plugin_code`, `hidden_in_sales`, `outward_replacement` (FK self), `hardware` (FK), `bom_overrides` (JSON), `product_types` (M2M), `product_families` (M2M), `product_models` (M2M), `par1..5` (`label`/`required`/`value`/`hint`/`options`), `active`                                                    | Опции и модификаторы заказа. Списки `parN_options` задаются в формате `KEY:תווית` или `SKU=מק"ט:תווית`.                                                                                                      |
+
+#### Форматы JSON в приложении `catalog`
+
+* **`Material.substitutes` и `Hardware.substitutes` (`SubstitutesMixin`):**
+  ```json
+  {
+    "outward": "pfl44",
+    "double_door": "edge_beech_hidden_1_7",
+    "door_closer": "hrdw_hinge_heavy",
+    "door_closer:STD": "hrdw_hinge_heavy_std"
+  }
+  ```
+  Ключи — теги кастомизаторов или системные условия (`outward`, `double_door`) в нижнем регистре; значения — `SKU`
+  заменяющего элемента. Приоритет для фурнитуры: `"<условие>:<код_ProductFamily>"` → `"<условие>"`.
+
+* **`Customizer.bom_overrides`:**
+  ```json
+  {
+    "materials": {
+      "filling": "SKU_материала",
+      "casing": "SKU_наличника",
+      "edge": ""
+    },
+    "pictograms": {
+      "filling_preset": "Точное имя PuzzlePreset"
     }
+  }
+  ```
+  Пустая строка `""` удаляет материал или пресет из `effective_bom`.
 
-    %% ===== ORDERS =====
-    ORDER {
-        int id PK
-        string order_number UK
-        string customer
-        string status "NEW|PHASE1_*|IN_PRODUCTION|PHASE2_*|COMPLETED|CANCELED"
-        int series_id FK
-        int front_id FK
-        int handle_id FK
-        string color_panel_outside
-        string color_panel_inside
-        string color_frames
-        bool is_frames_to_paint
-        int current_batch "счётчик волн запуска"
-        date production_start_date
-        date completion_date
-        date painting_completion_date
+---
+
+## 3. Приложение `engineering` — Инженерия, BOM, стандарты и ЧПУ
+
+| Модель                        | Таблица БД                               | Ключевые поля                                                                                                                                                                                                                                                                                                     | Назначение и бизнес-логика                                                                                                                                   |
+|:------------------------------|:-----------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ProductEngineeringRule`      | `engineering_product_rules`              | `product_family` (1:1), `rules` (JSON)                                                                                                                                                                                                                                                                            | Конструктив семейства (толщина, зазоры, `rebate`, припуск пресса, лимиты `cnc_limits`, раскрой `cut_coefficients` и переопределения по сериям в `"models"`). |
+| `BOM`                         | `production_bom`                         | `product` (1:1 `ProductModel`), слоты материалов (`covering`, `base`, `filling`, `panel_frame`, `edge`, `casing`, `frame`, `profile1..3`, `other1..5` + поля `*_consumption`), пресеты (`filling_preset`, `panel_frame_preset`, `base_preset`, `covering_preset`), фурнитура (`lock`, `hinges`, `additional` M2M) | Базовая спецификация материалов, норм расхода, фурнитуры и пиктограмм пазла для модели.                                                                      |
+| `LockStandardHeight`          | `production_lockstandardheight`          | `product_families` (M2M), `locks` (M2M), `base_door_height`, `base_lock_height`, `step`, `alignment_tolerance`                                                                                                                                                                                                    | Правило расчёта высоты замка (положительное значение — от верха полотна, отрицательное — от низа) и допуск выравнивания высот в пределах партии.             |
+| `HingeStandardHeight`         | `production_hingestandardheight`         | `product_families` (M2M), `hinges` (M2M), `min_height`, `max_height`, `value1..5`, `hinge_count` (auto)                                                                                                                                                                                                           | Таблица количества и высот петель в зависимости от диапазона высоты полотна.                                                                                 |
+| `ProductionStation`           | `production_productionstation`           | `code` (unique), `name` (unique), `order`, `target_machine`, `alternative_station` (FK self), `specification_type` (`0`, `1`, `2`, `3`, `10`), `report_handler`, `template_name`, `is_phase1`, `active`                                                                                                           | Справочник производственных участков. Определяет привязку к станку ЧПУ, замену при выходе за габариты, тип наклейки/отчёта и принадлежность к Фазе 1.        |
+| `ProductionRoute`             | `production_productionroute`             | `name`, `products` (M2M `ProductModel`), `active`                                                                                                                                                                                                                                                                 | Маршрут изготовления для списка моделей.                                                                                                                     |
+| `ProductionRouteStep`         | `production_productionroutestep`         | `route` (FK), `station` (FK), `order`                                                                                                                                                                                                                                                                             | Упорядоченный шаг маршрута.                                                                                                                                  |
+| `CustomizerProductionStation` | `production_customizerproductionstation` | `customizer` (FK), `station` (FK), `force_alternative_machine`                                                                                                                                                                                                                                                    | При `False` — добавляет доп. станцию в маршрут; при `True` — принудительно переводит дверь на `alternative_station`.                                         |
+| `CustomizerMacroFile`         | `production_customizermacrofile`         | `customizer` (1:1), `file_name`, `params` (JSON), `description`                                                                                                                                                                                                                                                   | Связь кастомизатора с макросом ЧПУ или суффиксом замка (`lock_suffix`, `lock_suffix_by_param`, `value_params`, `param_map`).                                 |
+| `HardwareMacroFile`           | `production_hardwaremacrofile`           | `file_name` (unique), `hardware` (M2M), `machining_feature` (FK), `door_families` (M2M), `label_name`, `params` (JSON)                                                                                                                                                                                            | Файл макроса для замков/петель или правило суффикса замка для особых ручек.                                                                                  |
+| `PerimeterRoutingFile`        | `production_perimeterroutingfile`        | `file_name` (unique), `doors` (M2M `ProductFamily`), `rebate`, `params` (JSON)                                                                                                                                                                                                                                    | Файл обгонки периметра полотна (`Machining 1` для наклеек 0 и 1) и флаг наличия четверти (`rebate`).                                                         |
+| `FrontEngravingFile`          | `production_frontengravingfile`          | `front` (1:1), `file_name` (unique), `params` (JSON)                                                                                                                                                                                                                                                              | Файл фрезеровки рисунка фасада (`Machining 1` для наклейки 2).                                                                                               |
+| `PuzzleBlockPrototype`        | `production_puzzleblockprototype`        | `code` (unique), `name`, `fill_type` (`SOLID`/`PATTERN`), `fill_color`, `pattern_svg`, `border_color`, `border_width`, `border_dasharray`, `opacity`                                                                                                                                                              | Визуальный примитив (цвет или SVG-паттерн) для конструктора схем пресса.                                                                                     |
+| `PuzzlePreset`                | `production_puzzlepreset`                | `name` (unique), `description`, `blocks_config` (JSON list/dict)                                                                                                                                                                                                                                                  | Шаблон раскладки блоков (`face` и `sandwich`) с параметрическими формулами (`H`, `W`, `p1..p5`).                                                             |
+| `CustomizerPuzzleMapping`     | `production_customizerpuzzlemapping`     | `customizer` (1:1), `preset` (FK)                                                                                                                                                                                                                                                                                 | Привязка пиктограммы пазла к кастомизатору.                                                                                                                  |
+
+#### Формат JSON `ProductEngineeringRule.rules`
+
+```json
+{
+  "thickness": 6.0,
+  "frame_inner_width_reduction": 5.0,
+  "frame_inner_height_reduction": 2.5,
+  "leaf_top_clearance": 0.3,
+  "leaf_bottom_clearance": 0.6,
+  "leaf_side_clearance": 0.6,
+  "double_leaf_overlap": 0.8,
+  "rebate": 1.1,
+  "press_allowance": 1.0,
+  "cnc_limits": {
+    "essepigi_min_w": 60.0,
+    "essepigi_max_w": 100.0,
+    "essepigi_min_h": 180.0,
+    "essepigi_max_h": 245.0
+  },
+  "cut_coefficients": {
+    "exterior_panel": {
+      "width_delta": -2.9,
+      "height_delta": -1.4
+    },
+    "interior_panel": {
+      "width_delta": -0.5,
+      "height_delta": -0.3
+    },
+    "alucobond": {
+      "width_delta": -12.8,
+      "height_delta": -6.5
+    },
+    "rail_delta": -12.7
+  },
+  "models": {
+    "LINEA": {
+      "thickness": 5.0
     }
-
-    ORDER_CHANGE_LOG {
-        int id PK
-        int order_id FK
-        int user_id FK
-        string field_name
-        string old_value
-        string new_value
-        datetime created_at
-    }
-
-    ORDER_ITEMS_GROUP {
-        int id PK
-        int order_id FK
-        int product_id FK
-        int series_id FK
-        int front_id FK
-        int basic_color_frames_id FK
-        int quantity
-        string production_state "NEW|WAITING|IN_PRODUCTION|COMPLETED|CANCELED"
-        int batch_number "номер партии (волны)"
-        date batch_date "дата запуска (grace-period)"
-        bool is_split_installation "раздельный монтаж (Фаза 1/2)"
-        bool is_special_detail "פרט מיוחד -> ACCORD_CUSTOM для наклейки 2"
-        string panel_paint_option
-        bool is_door_inside_different_color
-        string color_panel_outside
-        string color_panel_inside
-        string frame_paint_option
-        string color_frames
-        text comments
-    }
-
-    ORDER_ITEMS_GROUP_CUSTOMIZER {
-        int id PK
-        int group_id FK
-        int customizer_id FK
-        string par1 "значения par1..par5"
-    }
-
-    ORDER_ITEM {
-        int id PK
-        int group_id FK
-        string mark "сквозной номер двери в заказе"
-        float width "ширина проёма, см"
-        float width_bottom "нижняя ширина (трапеция), см"
-        float height "высота проёма, см"
-        float wall "толщина стены, см"
-        string direction "R|L"
-        string opening "IN|OUT"
-        float addition_cut "доп. подрезка, см"
-        string place "помещение"
-        float lock_height "ручная высота замка, см"
-        float hinge1 "ручные высоты петель 1..5, см"
-        string sketch "файл эскиза (облицовки)"
-        text comment
-    }
-
-    GROUP_SPECIFICATION {
-        int id PK
-        string name "сохранённый шаблон группы"
-        int product_id FK
-        int created_by_id FK
-        string color_panel_outside
-        string color_panel_inside
-        bool is_split_installation
-    }
-
-    ORDER_WAREHOUSE_ITEM {
-        int id PK
-        int order_id FK
-        int hardware_id FK
-        string section
-        string name
-        string sku
-        decimal quantity
-        bool is_manual
-    }
-
-    %% ===== PRODUCTION =====
-    ORDER_SPECIFICATION_SNAPSHOT {
-        int id PK
-        int order_id FK
-        string phase "phase1|phase2"
-        int batch_number "nullable"
-        json spec_data "сериализованный Pydantic OrderSpec"
-        int created_by_id FK
-        datetime created_at
-    }
-
-    DOOR_LABEL {
-        int id PK
-        int order_id FK
-        int order_item_id FK
-        int label_type "0=PRE_ROUGHING, 1=ROUGHING, 2=FINISHING"
-        int leaf_role "0=SINGLE, 1=ACTIVE, 2=PASSIVE"
-        string target_machine "ESSEPIGI|ACCORD_STD|ACCORD_CUSTOM|..."
-        float width_mm "мм (для BarTender / CNC)"
-        float height_mm "мм (для BarTender / CNC)"
-        float thickness_mm "мм"
-        text qr_payload "командная строка станка"
-        int print_count "write-back от BarTender"
-        datetime updated_at
-    }
-
-    ITEM_STATION_PROGRESS {
-        int id PK
-        int order_item_id FK
-        int station_id FK
-        string status "PENDING|IN_PROGRESS|DONE|ISSUE"
-        datetime started_at
-        datetime completed_at
-    }
-
-    STATION_SCAN_AUDIT_LOG {
-        int id PK
-        int order_item_id FK
-        int station_id FK
-        int user_id FK
-        string raw_payload
-        string result_status
-        datetime scanned_at
-    }
-
-    ORDER_STATION_NOTE {
-        int id PK
-        int order_id FK
-        int station_id FK
-        text comment "примечание на печатном отчёте станции"
-    }
-
-    STATION_DAILY_SHEET_LOG {
-        int id PK
-        int station_id FK
-        date sheet_date
-        datetime printed_at
-        int printed_by_id FK
-    }
-
-    %% Связи Orders
-    ORDER ||--|{ ORDER_ITEMS_GROUP : "содержит группы"
-    ORDER ||--o{ ORDER_CHANGE_LOG : "история изменений"
-    USER ||--o{ ORDER_CHANGE_LOG : "автор"
-    ORDER_ITEMS_GROUP ||--|{ ORDER_ITEM : "содержит позиции"
-    ORDER_ITEMS_GROUP ||--o{ ORDER_ITEMS_GROUP_CUSTOMIZER : "применённые опции"
-    USER ||--o{ GROUP_SPECIFICATION : "создал шаблон"
-    ORDER ||--o{ ORDER_WAREHOUSE_ITEM : "накладная склада"
-
-    %% Связи Production
-    ORDER ||--o{ ORDER_SPECIFICATION_SNAPSHOT : "снимки расчётов"
-    USER ||--o{ ORDER_SPECIFICATION_SNAPSHOT : "инициатор расчёта"
-    ORDER ||--o{ DOOR_LABEL : "наклейки ЧПУ"
-    ORDER_ITEM ||--o{ DOOR_LABEL : "наклейки позиции (0/1/2)"
-    ORDER_ITEM ||--o{ ITEM_STATION_PROGRESS : "прогресс по маршруту"
-    ORDER_ITEM ||--o{ STATION_SCAN_AUDIT_LOG : "сканы на станциях"
-    USER ||--o{ STATION_SCAN_AUDIT_LOG : "оператор"
-    ORDER ||--o{ ORDER_STATION_NOTE : "комментарии к отчётам"
-    USER ||--o{ STATION_DAILY_SHEET_LOG : "печать сменных листов"
+  }
+}
 ```
 
 ---
 
-## 4. Справочник таблиц по приложениям
+## 4. Приложение `orders` — Заказы, позиции, шаблоны и складские ведомости
 
-### 4.1. `apps/catalog` (Коммерческий каталог)
-
-| Модель | Таблица БД | Назначение и ключевые поля |
-| :--- | :--- | :--- |
-| `ProductType` | `catalog_producttype` | Верхний уровень каталога (двери, облицовки и т.д.). |
-| `ProductFamily` | `catalog_productfamily` | Семейство конструкций (`has_door`, `has_frame`, `has_handle`, `supports_split_installation`, `allowed_direction`, `thickness` в см). |
-| `Series` | `catalog_series` | Серия дизайна; свойство `available_frames` определяет доступные профили коробок. |
-| `Front` | `catalog_front` | Фасад/отделка внутри серии (`finish_type`: `PAINT`, `NO_PAINT`, `FORMICA`). |
-| `ProductModel` | `catalog_productmodel` | Уникальное пересечение `ProductFamily × Series`. Поддерживает наследование через `parent_model` и обязательные опции через `required_customizers` (M2M). |
-| `Color` | `catalog_color` | Справочник базовых цветов материалов и фурнитуры. |
-| `Material` | `catalog_material` | Листы, профили, кромки, коробки (`sku`, `common_name`, `thickness`/`length`/`width` в мм, `outward_substitute` для замены при открывании `OUT`). |
-| `MachiningFeature` | `catalog_machiningfeature` | Инженерный признак обработки фурнитуры (связывает `Hardware` с нужным `HardwareMacroFile`). |
-| `Hardware` | `catalog_hardware` | Фурнитура (`LOCK`, `CYLINDER`, `HANDLE`, `HINGE`, `OTHER`), комплекты (`components` M2M), правила расчёта склада (`rule_tag`, `par1..par3`), совместимость по области видимости (`product_types`/`families`/`models`). |
-| `Customizer` | `customizers` | Настраиваемые опции и апгрейды. Содержит `tag` (фильтры отчётов), `plugin_code` (ссылка на модуль в `apps/production/engine/plugins/`), `bom_overrides` (JSON-подмена слотов BOM), `outward_replacement` и до 5 типизированных параметров `par1..par5`. |
+| Модель                         | Таблица БД                         | Ключевые поля                                                                                                                                                                                                                                                                                                                                                                                                                                | Назначение и бизнес-логика                                                                                                                                                                |
+|:-------------------------------|:-----------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Order`                        | `orders`                           | `order_number` (unique), `customer`, `status` (`OrderStatus`), `production_start_date`, `completion_date`, `painting_completion_date`, `series` (FK), `front` (FK), `handle` (FK), `is_frames_to_paint`, `is_door_inside_different_color`, `color_panel_outside`, `color_panel_inside`, `color_frames`, `warehouse_state` (`0`/`1`/`2`), `warehouse_notes`, `current_batch`, `created_at`                                                    | Шапка заказа. Даты окончания производства и покраски автоматически рассчитываются по израильскому производственному календарю (`+10` и `+20` рабочих дней).                               |
+| `OrderItemsGroup`              | `order_items_groups`               | `order` (FK), `batch_number`, `batch_date`, `production_state` (`NEW`/`WAITING`/`IN_PRODUCTION`/`COMPLETED`/`CANCELED`), `quantity`, `product` (FK `ProductModel`), `series` (FK), `front` (FK), `basic_color_frames` (FK `Material`), `panel_paint_option`, `is_door_inside_different_color`, `color_panel_outside`, `color_panel_inside`, `frame_paint_option`, `color_frames`, `is_split_installation`, `is_special_detail`, `has_handle` | Группа однотипных дверей/коробок в заказе. Управляет партией выпуска (`batch_number`), флагом раздельного монтажа и переводом присадки фурнитуры в `ACCORD_CUSTOM` (`is_special_detail`). |
+| `OrderItemsGroupCustomizer`    | `orders_orderitemsgroupcustomizer` | `group` (FK), `customizer` (FK), `par1..5`                                                                                                                                                                                                                                                                                                                                                                                                   | Выбранные для группы кастомизаторы и значения их параметров.                                                                                                                              |
+| `OrderItem`                    | `order_items`                      | `group` (FK), `state` (`ACTIVE`/`CANCELED`), `mark`, `width`, `width_bottom`, `height`, `wall`, `direction` (`L`/`R`), `opening` (`IN`/`OUT`), `bottom_correction`, `place`, `comment`, `custom_lock_height`, `custom_hinge1..5`, `sketch`                                                                                                                                                                                                   | Конкретное изделие в заказе со сквозной маркировкой `mark` и индивидуальными размерами/высотами.                                                                                          |
+| `GroupSpecification`           | `group_specifications`             | `name`, `product` (FK), `series` (FK), `front` (FK), `basic_color_frames` (FK), настройки покраски, `is_split_installation`, `is_special_detail`, `quantity`, `created_by` (FK)                                                                                                                                                                                                                                                              | Сохранённый шаблон группы для повторного использования в новых заказах.                                                                                                                   |
+| `GroupSpecificationCustomizer` | `group_specification_customizers`  | `specification` (FK), `customizer` (FK), `par1..5`                                                                                                                                                                                                                                                                                                                                                                                           | Кастомизаторы сохранённого шаблона группы.                                                                                                                                                |
+| `OrderWarehouseSlip`           | `orders_orderwarehouseslip`        | `order` (FK), `number`, `state` (`DRAFT`/`LOCKED`), `version`, `groups` (M2M `OrderItemsGroup`), `notes`, `locked_at`, `locked_by` (FK), `print_count`, `last_printed_at`                                                                                                                                                                                                                                                                    | Нумерованная ведомость комплектации склада на выбранный набор групп заказа.                                                                                                               |
+| `OrderWarehouseItem`           | `order_warehouse_items`            | `order` (FK), `slip` (FK), `category` (`LOCKS`/`HANDLES`/`HINGES`/`OTHER`), `common_name`, `hardware` (FK), `name`, `sku`, `color_name`, `is_color_required`, `quantity`, `comment`, `sort_order`                                                                                                                                                                                                                                            | Строка комплектации в ведомости склада (с агрегацией количества, длин гильотин и погонажа уплотнителей).                                                                                  |
+| `OrderChangeLog`               | `orders_orderchangelog`            | `order` (FK), `user` (FK), `timestamp`, `field_name`, `old_value`, `new_value`                                                                                                                                                                                                                                                                                                                                                               | Журнал изменений ключевых полей и статусов заказа.                                                                                                                                        |
 
 ---
 
-### 4.2. `apps/engineering` (Инженерное ядро и справочники ЧПУ)
+## 5. Приложение `production` — Снимки спецификаций, этикетки и цеховой трекинг
 
-| Модель | Таблица БД | Назначение и ключевые поля |
-| :--- | :--- | :--- |
-| `ProductEngineeringRule` | `engineering_product_rules` | Единый источник геометрических правил (JSON, валидация `EngineeringRulesConfig`): зазоры полотна, вычеты коробки, припуск на пресс, коэффициенты раскроя, лимиты Essepigi. Слияние: `ProductFamily → parent_model → ProductModel`. |
-| `BOM` | `production_bom` | Дерево материалов модели (`OneToOne → ProductModel`): 6 основных слотов (`covering`, `base`, `filling`, `panel_frame`, `casing`, `frame`), 3 профиля, 5 прочих материалов — у каждого расход в `DecimalField`, плюс базовая фурнитура (`lock`, `hinges`, `additional`) и 4 пресета SVG-пазла. |
-| `LockStandardHeight` | `engineering_lockstandardheight` | Таблица расчёта стандартной высоты замка по высоте двери (`base_door_height`, `base_lock_height`, `step`, `alignment_tolerance` для выравнивания внутри батча). |
-| `HingeStandardHeight` | `engineering_hingestandardheight` | Диапазоны высот двери (`min_height..max_height`) и координаты до 5 петель (`value1..value5`). |
-| `ProductionStation` | `production_productionstation` | Справочник цеховых станций. Поля `target_machine` (из `MachineRegistry`) и `report_handler` (из `ReportRegistry`) связывают станцию с драйвером ЧПУ или модулем отчёта без правки кода; `alternative_station` задаёт запасной станок. |
-| `CustomizerProductionStation` | `production_customizerproductionstation` | Влияние кастомизатора на маршрут: добавление доп. станции либо принудительный перевод на `alternative_station` (`force_alternative_machine=True`). |
-| `ProductionRoute` / `ProductionRouteStep` | `production_productionroute` / `production_productionroutestep` | Упорядоченный базовый маршрут производства, привязанный к моделям (`products` M2M). |
-| `PerimeterRoutingFile` | `engineering_perimeterroutingfile` | Программы периметрального раскроя по семействам дверей и признаку `edge_shape`. |
-| `HardwareMacroFile` | `engineering_hardwaremacrofile` | ЧПУ-макросы врезки фурнитуры (`file_name`, `label_name`, `machining_feature`, привязка к `hardware` и `door_families`). |
-| `CustomizerMacroFile` | `engineering_customizermacrofile` | ЧПУ-макросы, активируемые конкретным кастомизатором. |
-| `FrontEngravingFile` | `engineering_frontengravingfile` | Файлы фрезеровки/гравировки фасадов (`Front`). |
-| `SvgPattern` / `PuzzleBlockPrototype` / `PuzzlePreset` / `CustomizerPuzzleMapping` | `engineering_*` | Конструктор SVG-схем сэндвича полотна для печатного отчёта пресса. |
-
----
-
-### 4.3. `apps/orders` (Заказы и позиции)
-
-| Модель | Таблица БД | Назначение и ключевые поля |
-| :--- | :--- | :--- |
-| `Order` | `orders_order` | Паспорт заказа: номер, клиент, статус, общие настройки серии/фасада/ручки/цветов (`color_panel_outside`, `color_panel_inside`, `color_frames`), счётчик партий `current_batch`, плановые даты. |
-| `OrderChangeLog` | `orders_orderchangelog` | Журнал аудита изменений статуса и полей заказа. |
-| `OrderItemsGroup` | `orders_orderitemsgroup` | Группа однотипных дверей в заказе: модель, покраска, номер партии (`batch_number`), дата запуска (`batch_date`), состояние (`production_state`), флаг раздельного монтажа (`is_split_installation`) и флаг ручного ЧПУ-проекта **`is_special_detail` (`פרט מיוחד`)**. |
-| `OrderItemsGroupCustomizer` | `orders_orderitemsgroupcustomizer` | Связь группы с выбранными `Customizer` и конкретными значениями `par1..par5`. |
-| `OrderItem` | `orders_orderitem` | Конкретная дверь/коробка/облицовка: сквозной `mark`, размеры проёма в см (`width`, `width_bottom` для трапеций, `height`, `wall`), сторона и открывание (`direction`, `opening`), ручные высоты фурнитуры, эскиз (`sketch`). |
-| `GroupSpecification` / `GroupSpecificationCustomizer` | `orders_groupspecification` / `orders_groupspecificationcustomizer` | Библиотека сохранённых шаблонов групп для быстрого повторного использования между заказами. |
-| `OrderWarehouseItem` | `orders_orderwarehouseitem` | Строки складской накладной (автоматически рассчитываются через `WarehousePackingSlipService` + поддерживают ручные правки кладовщика). |
-
----
-
-### 4.4. `apps/production` (Снимки, наклейки, трекинг)
-
-| Модель | Таблица БД | Назначение и ключевые поля |
-| :--- | :--- | :--- |
-| `OrderSpecificationSnapshot` | `production_orderspecificationsnapshot` | Единственное хранилище рассчитанных JSON-спецификаций (`OrderSpec`) по `(order, phase, batch_number)`. Избавляет от повторного пересчёта при печати отчётов и работе склада. |
-| `DoorLabel` | `production_doorlabel` | Таблица наклеек для интеграции с **BarTender**: по каждой позиции и створке (`leaf_role`) хранит операции `0` (`PRE_ROUGHING`), `1` (`ROUGHING`), `2` (`FINISHING`), целевой станок (`target_machine`), габариты в **мм**, готовый `qr_payload` и счётчик печатей `print_count`. При `group.is_special_detail=True` наклейка `2` получает `target_machine='ACCORD_CUSTOM'` и QR вида `C:\Ww8\PROJECTS\{order_number}\d{mark}.pgmx`. |
-| `ItemStationProgress` | `production_itemstationprogress` | Текущий статус прохождения каждой позиции по каждой станции её маршрута (основа цехового трекинга и очередей). |
-| `StationScanAuditLog` | `production_stationscanauditlog` | Полный журнал всех сканирований штрихкодов/QR на производственных терминалах. |
-| `OrderStationNote` | `production_orderstationnote` | Индивидуальные комментарии диспетчера к конкретной станции в рамках заказа (выводятся в шапке печатного отчёта станции). |
-| `StationDailySheetLog` | `production_stationdailysheetlog` | Журнал формирования ежедневных сменных листов станций. |
-
----
-
-## 5. Ключевые JSON-структуры в БД
-
-1. **`ProductEngineeringRule.rules`** (валидируется `apps/engineering/schemas.py → EngineeringRulesConfig`):
-   * `frame_inner_width_reduction`, `frame_inner_height_reduction` — вычеты коробки (см);
-   * `leaf_top_clearance`, `leaf_bottom_clearance`, `leaf_side_clearance`, `double_leaf_overlap` — зазоры полотна (см);
-   * `press_allowance` — припуск заготовки на пресс (см);
-   * `cnc_limits` — ограничения габаритов станка Essepigi (`max_width`, `max_height`, `min_width`, `min_height` в см);
-   * `cut_coefficients` — коэффициенты раскроя листов.
-2. **`Customizer.bom_overrides`**:
-   * Словарь вида `{"filling": "SKU_OR_ID", "panel_frame": "SKU_OR_ID", "filling_preset": "ID_OR_NAME", "covering": ""}` для подмены или обнуления слотов `BOM` без написания Python-плагина.
-3. **`OrderSpecificationSnapshot.spec_data`**:
-   * Сериализованная Pydantic-модель `OrderSpec`: словарь `batches: { "<batch_num>": [ProductionSpec, ...] }`, содержащий рассчитанные габариты полотен (`panel_dimensions`), пресса (`press_dimensions`), раскроя, развёрнутый `bom_items` (с `sku`), высоты фурнитуры (на полотне и на коробке), `route_station_ids`, `cnc_targets`, `puzzle_spec` и `errors`.
+| Модель                       | Таблица БД                              | Ключевые поля                                                                                                                                                                                                                                                                                                  | Назначение и бизнес-логика                                                                                   |
+|:-----------------------------|:----------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------|
+| `OrderSpecificationSnapshot` | `production_orderspecificationsnapshot` | `order` (FK), `snapshot_type` (`PHASE1`/`PHASE2`), `spec_data` (JSON), `created_at`, `created_by` (FK)                                                                                                                                                                                                         | Версионированное хранилище рассчитанных спецификаций (`OrderSpec`) по этапам производства.                   |
+| `DoorLabel`                  | `production_doorlabel`                  | `order` (FK), `order_item` (FK), `label_type` (`0`=PRE_ROUGHING, `1`=ROUGHING, `2`=FINISHING), `leaf_role` (`SINGLE`/`ACTIVE`/`PASSIVE`), `target_machine`, `cnc_command`, `cnc_program_path`, `dimensions_display`, `lock_display`, `hinges_display`, `customizers_summary`, `print_count`, `last_printed_at` | Производственные этикетки с готовыми командами для ЧПУ и QR-кодами; экспортируются в CSV для BarTender 2016. |
+| `ItemStationProgress`        | `production_itemstationprogress`        | `item` (FK `OrderItem`), `station` (FK `ProductionStation`), `sequence`, `status` (`PENDING`/`IN_PROGRESS`/`COMPLETED`/`SKIPPED`), `completed_at`, `completed_by` (FK), `source` (`SCANNER`/`MANUAL`/`AGENT`)                                                                                                  | Пооперационный прогресс прохождения каждой двери по станциям её индивидуального маршрута.                    |
+| `StationScanAuditLog`        | `production_stationscanauditlog`        | `raw_payload`, `station_code`, `order_number`, `batch_number`, `item_mark`, `source`, `is_success`, `message`, `created_at`, `created_by` (FK)                                                                                                                                                                 | Полный аудит всех сканирований штрихкодов на терминалах и ручных диспетчерских операций.                     |
+| `OrderStationNote`           | `production_orderstationnote`           | `order` (FK), `station` (FK), `comment`, `updated_at`, `updated_by` (FK)                                                                                                                                                                                                                                       | Примечания для конкретной станции по заказу (выводятся в шапке сменных отчётов).                             |
+| `StationDailySheetLog`       | `production_stationdailysheetlog`       | `station` (FK), `work_date`, `orders_count`, `doors_count`, `printed_at`, `printed_by` (FK)                                                                                                                                                                                                                    | Журнал печати ежедневных сменных заданий по участкам.                                                        |

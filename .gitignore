@@ -1,4 +1,5 @@
 .env
+catalog_dump.json
 *.sqlite3
 seed.json
 __pycache__/

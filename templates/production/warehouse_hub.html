@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+{% block title %}מרכז מחסן וליקוט{% endblock %}
+{% block page_title %}מרכז מחסן וליקוט{% endblock %}
+{% block content %}
+    <!-- כרטיסי KPI -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <a href="?tab=slips&state=uninitialized" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid #6c757d !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">הזמנות ללא תעודת ליקוט</span>
+                            <i class="bi bi-inbox text-secondary fs-5"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-dark">{{ kpi.uninitialized }}</div>
+                        <div class="small text-muted">ממתינות לפתיחת טיוטה</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?tab=slips&state=draft" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-warning) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">תעודות בטיוטה</span>
+                            <i class="bi bi-pencil-square text-warning fs-5"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-dark">{{ kpi.draft_slips }}</div>
+                        <div class="small text-muted">בעריכה / ממתינות לנעילה</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?tab=slips&state=missing_color" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-danger) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">שורות ללא בחירת גוון</span>
+                            <i class="bi bi-palette text-danger fs-5"></i>
+                        </div>
+                        <div class="fs-3 fw-bold text-danger">{{ kpi.missing_color_items }}</div>
+                        <div class="small text-muted">חובה להשלים לפני ליקוט</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-6 col-xl-3">
+            <a href="?tab=slips&state=unprinted" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100"
+                     style="border-inline-start: 4px solid var(--sb-primary) !important">
+                    <div class="card-body py-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold">נעולות — ממתינות להדפסה</span>
+                            <i class="bi bi-printer fs-5" style="color: var(--sb-primary);"></i>
+                        </div>
+                        <div class="fs-3 fw-bold" style="color: var(--sb-primary);">{{ kpi.locked_unprinted }}</div>
+                        <div class="small text-muted">מוכנות להוצאה למחסנאי</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    </div>
+    <!-- לשוניות ראשיות -->
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <a class="nav-link fw-semibold {% if active_tab == 'slips' %}active{% endif %}"
+               href="?tab=slips">
+                <i class="bi bi-clipboard-check me-1"></i>תור תעודות ליקוט ({{ queue_rows|length }})
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link fw-semibold {% if active_tab == 'demand' %}active{% endif %}"
+               href="?tab=demand">
+                <i class="bi bi-boxes me-1"></i>ריכוז דרישות פרזול פתוחות ({{ demand_rows|length }})
+            </a>
+        </li>
+    </ul>
+    {% if active_tab == 'demand' %}
+        <!-- טאב 2: ריכוז דרישות פרזול -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <form method="get" class="d-flex align-items-center gap-2 flex-wrap">
+                    <input type="hidden" name="tab" value="demand">
+                    <select name="category"
+                            class="form-select form-select-sm no-select2"
+                            style="width: 160px"
+                            onchange="this.form.submit()">
+                        <option value="">כל הקטגוריות</option>
+                        {% for code, label in category_choices %}
+                            <option value="{{ code }}"
+                                    {% if category_filter == code %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="input-group input-group-sm" style="width: 240px;">
+                        <input type="text"
+                               name="q"
+                               value="{{ search_q }}"
+                               class="form-control"
+                               placeholder="חיפוש פריט, מק&quot;ט או גוון...">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-search"></i>
+                        </button>
+                    </div>
+                </form>
+                <a href="?tab=demand&category={{ category_filter }}&q={{ search_q|urlencode }}&export=csv"
+                   class="btn btn-sm btn-outline-success fw-semibold">
+                    <i class="bi bi-file-earmark-excel me-1"></i>ייצוא לאקסל (CSV)
+                </a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>קטגוריה</th>
+                            <th>מק"ט</th>
+                            <th>שם פריט</th>
+                            <th>גוון</th>
+                            <th class="text-center">כמות כוללת</th>
+                            <th class="text-center">הזמנות</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in demand_rows %}
+                            <tr>
+                                <td><span class="badge text-bg-light border">{{ item.category_label }}</span></td>
+                                <td class="font-monospace fw-semibold">{{ item.sku }}</td>
+                                <td class="fw-semibold">{{ item.name }}</td>
+                                <td>
+                                    {% if item.needs_color %}
+                                        <span class="badge text-bg-danger">{{ item.color_name }}</span>
+                                    {% else %}
+                                        {{ item.color_name }}
+                                    {% endif %}
+                                </td>
+                                <td class="text-center fw-bold fs-6">{{ item.total_qty }}</td>
+                                <td class="text-center text-muted">{{ item.orders_count }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="6" class="text-center py-5 text-muted">אין דרישות פרזול פתוחות בתעודות הליקוט.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% else %}
+        <!-- טאב 1: תור תעודות ליקוט והזמנות -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="btn-group btn-group-sm flex-wrap">
+                    <a href="?tab=slips&state=all&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">הכל</a>
+                    <a href="?tab=slips&state=uninitialized&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'uninitialized' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">טרם
+                    הוכן</a>
+                    <a href="?tab=slips&state=draft&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'draft' %}btn-warning{% else %}btn-outline-secondary{% endif %}">טיוטה</a>
+                    <a href="?tab=slips&state=missing_color&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'missing_color' %}btn-danger{% else %}btn-outline-danger{% endif %}">חסר
+                    גוון</a>
+                    <a href="?tab=slips&state=unprinted&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'unprinted' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">נעול
+                        לא
+                    מודפס</a>
+                    <a href="?tab=slips&state=printed&q={{ search_q|urlencode }}"
+                       class="btn {% if state_filter == 'printed' %}btn-success{% else %}btn-outline-secondary{% endif %}">הודפס</a>
+                </div>
+                <form method="get" class="input-group input-group-sm" style="width: 240px;">
+                    <input type="hidden" name="tab" value="slips">
+                    <input type="hidden" name="state" value="{{ state_filter }}">
+                    <input type="text"
+                           name="q"
+                           value="{{ search_q }}"
+                           class="form-control"
+                           placeholder="חיפוש הזמנה או לקוח...">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-search"></i>
+                    </button>
+                </form>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>הזמנה / לקוח</th>
+                            <th>תעודה</th>
+                            <th>מצב ליקוט</th>
+                            <th>יעד סיום</th>
+                            <th class="text-center">דלתות</th>
+                            <th class="text-center">שורות פרזול</th>
+                            <th>גוונים / הערות</th>
+                            <th class="text-end">פעולות</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in queue_rows %}
+                            <tr>
+                                <td>
+                                    <a href="{{ row.order_url }}"
+                                       class="fw-bold text-decoration-none text-dark">#{{ row.order.order_number }}</a>
+                                    <div class="text-muted text-truncate" style="max-width: 190px;">{{ row.order.customer|default:"ללא לקוח" }}</div>
+                                </td>
+                                <td>
+                                    {% if row.slip %}
+                                        <span class="fw-bold">תעודה #{{ row.slip.number }}</span>
+                                        <div class="text-muted">גרסה {{ row.slip.version }}</div>
+                                    {% else %}
+                                        <span class="text-muted">-</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if row.row_state == 'uninitialized' %}
+                                        <span class="badge text-bg-secondary">טרם הוכן</span>
+                                    {% elif row.row_state == 'draft' %}
+                                        <span class="badge text-bg-warning">טיוטה</span>
+                                    {% elif row.row_state == 'unprinted' %}
+                                        <span class="badge text-bg-primary">נעול — טרם הודפס</span>
+                                    {% else %}
+                                        <span class="badge text-bg-success">הודפס ({{ row.slip.print_count }}x)</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="{% if row.is_overdue %}text-danger fw-bold{% endif %}">
+                                        {{ row.order.completion_date|date:"d/m/Y"|default:"-" }}
+                                    </span>
+                                </td>
+                                <td class="text-center fw-bold">{{ row.doors_count }}</td>
+                                <td class="text-center">{{ row.items_count }}</td>
+                                <td>
+                                    {% if row.missing_colors %}
+                                        <span class="badge text-bg-danger mb-1">
+                                            <i class="bi bi-exclamation-circle me-1"></i>חסרים {{ row.missing_colors }} גוונים
+                                        </span>
+                                    {% endif %}
+                                    {% if row.order.warehouse_notes %}
+                                        <div class="text-muted text-truncate"
+                                             style="max-width: 220px"
+                                             title="{{ row.order.warehouse_notes }}">
+                                            <i class="bi bi-sticky me-1"></i>{{ row.order.warehouse_notes }}
+                                        </div>
+                                    {% elif not row.missing_colors %}
+                                        <span class="text-muted">-</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    {% if row.row_state == 'uninitialized' %}
+                                        <form method="post" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="init_slip">
+                                            <input type="hidden" name="order_id" value="{{ row.order.id }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-primary">
+                                                <i class="bi bi-plus-lg me-1"></i>הכן תעודה
+                                            </button>
+                                        </form>
+                                    {% else %}
+                                        <a href="{{ row.warehouse_url }}" class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-box-seam me-1"></i>פתח תעודה
+                                        </a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="8" class="text-center py-5 text-muted">לא נמצאו תעודות או הזמנות בסינון הנוכחי.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% endif %}
+{% endblock %}
