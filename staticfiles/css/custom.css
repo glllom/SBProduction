@@ -1,0 +1,148 @@
+/* Layout geometry & functional helpers. Colours, fonts and component styling live in theme.css. */
+:root {
+    --sidebar-width: 288px;
+    --topbar-height: 65px;
+}
+
+.wrapper {
+    display: flex;
+    align-items: stretch;
+    min-height: 100vh;
+}
+
+#sidebar {
+    width: var(--sidebar-width);
+    transition: all 0.3s;
+    position: fixed;
+    height: 100vh;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+}
+
+@media (max-width: 768px) {
+    #sidebar {
+        margin-right: calc(-1 * var(--sidebar-width));
+    }
+
+    #sidebar.active {
+        margin-right: 0;
+    }
+
+    #content {
+        width: 100%;
+        margin-right: 0;
+    }
+
+    #content.active {
+        margin-right: var(--sidebar-width);
+    }
+}
+
+
+#content {
+    width: calc(100% - var(--sidebar-width));
+    margin-right: var(--sidebar-width);
+    transition: all 0.3s;
+}
+
+.top-navbar {
+    height: var(--topbar-height);
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* Tooltips & Help Hints */
+.tooltip,
+.tooltip * {
+    pointer-events: none !important;
+}
+
+.tooltip {
+    font-size: 0.8125rem;
+    z-index: 1090;
+    transition: opacity 0.2s ease-in-out;
+}
+
+.tooltip-inner {
+    max-width: 320px;
+    padding: 6px 12px;
+    background-color: var(--sb-tooltip-bg);
+    color: var(--sb-tooltip-text);
+    border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    text-align: right;
+    line-height: 1.45;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tooltip.bs-tooltip-top .tooltip-arrow::before,
+.tooltip.bs-tooltip-auto[data-popper-placement^="top"] .tooltip-arrow::before {
+    border-top-color: var(--sb-tooltip-bg);
+}
+
+.tooltip.bs-tooltip-bottom .tooltip-arrow::before,
+.tooltip.bs-tooltip-auto[data-popper-placement^="bottom"] .tooltip-arrow::before {
+    border-bottom-color: var(--sb-tooltip-bg);
+}
+
+.tooltip.bs-tooltip-start .tooltip-arrow::before,
+.tooltip.bs-tooltip-auto[data-popper-placement^="left"] .tooltip-arrow::before,
+.tooltip.bs-tooltip-auto[data-popper-placement^="right"] .tooltip-arrow::before {
+    border-inline-start-color: var(--sb-tooltip-bg);
+}
+
+.help-hint-icon {
+    cursor: help;
+    color: var(--sb-muted);
+    font-size: 0.85rem;
+    transition: color 0.15s ease-in-out, transform 0.15s ease-in-out;
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: 4px;
+}
+
+.help-hint-icon:hover {
+    color: var(--sb-primary);
+    transform: scale(1.15);
+}
+
+.cursor-help {
+    cursor: help !important;
+}
+
+.select2-results__option--highlighted .select2-option-desc {
+    color: color-mix(in srgb, var(--sb-surface) 85%, transparent) !important;
+}
+
+.row-locked {
+    cursor: not-allowed !important;
+}
+
+/* Фикс отображения Bootstrap 5 form-switch в RTL */
+[dir="rtl"] .form-switch .form-check-input {
+    float: right;
+    margin-right: 0;
+    margin-left: 0.5rem;
+}
+
+/* Фикс чекбоксов и свитчей Bootstrap 5 для RTL */
+[dir="rtl"] .form-check {
+    padding-right: 0;
+    padding-left: 0;
+}
+
+[dir="rtl"] .form-switch {
+    padding-right: 0;
+    padding-left: 0;
+}
+
+.group-card .table > tbody > tr:last-child > td {
+    border-bottom: 0;
+}
+
+.progress {
+    flex-direction: row-reverse;
+}
