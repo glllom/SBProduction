@@ -20,7 +20,7 @@ MODE_KEYWORDS = (
     (('NONE', 'WITHOUT_LOCK', 'ללא'), 'NONE'),
 )
 
-CANCEL_HANDLE_TAGS = {'NO_LOCK', 'WITHOUT_LOCK', 'NO_HANDLE', 'WITHOUT_HANDLE', 'INTEGRAL_HANDLE'}
+CANCEL_HANDLE_TAGS = {'NO_HANDLE', 'WITHOUT_HANDLE', 'INTEGRAL_HANDLE'}
 LOCK_ALIGNMENT_ERROR = "לא ניתן לקבוע גובה מנעול אוטומטית עבור חלק מהדלתות — נא להגדיר ידנית"
 
 
@@ -42,7 +42,7 @@ def calculate_hardware(state: ItemRuntimeState, cache: OrderReferenceCache) -> N
 
 
 def align_batch_lock_heights(batch_states: List[ItemRuntimeState]) -> None:
-    """Выравнивает высоты замков в рамках одной записи LockStandardHeight внутри батча."""
+    """Aligns lock heights within the same LockStandardHeight rule across a batch."""
     buckets = collections.defaultdict(list)
 
     for st in batch_states:
@@ -115,12 +115,24 @@ def _process_alignment_bucket(bucket: list) -> None:
 
 def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
-    for gc in state.find_customizers({'LOCK', 'NO_LOCK', 'WITHOUT_LOCK'}):
+    for gc in state.find_customizers({'LOCK'}):
         c = gc.customizer
-        tag_val = (c.tag or '').upper()
         c_code = (c.code or '').upper()
+        c_name = (c.name or '').strip()
 
-        if any(k in tag_val or k in c_code for k in ('NO_LOCK', 'WITHOUT_LOCK', 'NONE')):
+        has_param_defs = any(
+            getattr(c, f'par{i}_label') or getattr(c, f'par{i}_options')
+            for i in range(1, 6)
+        )
+        is_remove_lock = (
+                not c.hardware
+                and (
+                        any(k in c_code for k in ('NO_LOCK', 'WITHOUT_LOCK', 'NONE'))
+                        or 'ללא מנעול' in c_name
+                        or (not has_param_defs and not c.bom_overrides)
+                )
+        )
+        if is_remove_lock:
             spec.lock_id = None
             spec.lock_name = 'ללא מנעול'
             state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
@@ -164,20 +176,18 @@ def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> 
         return
 
     curr_lock = cache.hardware_by_id.get(spec.lock_id)
-    base_mode = (curr_lock.par1_value or '').strip().upper() if curr_lock else ''
+    base_mode = str(curr_lock.get_prop('lock_mode') or '').strip().upper() if curr_lock else ''
     target_mode = base_mode if base_mode in ('WC', 'CYLINDER', 'KEY') else 'WC'
     cylinder_hw: Optional[Hardware] = None
 
-    for gc in state.find_customizers({'LOCK', 'LOCK_OPTION', 'CYLINDER', 'KEY_LOCK', 'WC_LOCK'}):
+    for gc in state.find_customizers({'LOCK'}):
         c = gc.customizer
-        tags = {t.strip() for t in (c.tag or '').upper().replace(',', ' ').split() if t.strip()}
-
-        if c.hardware and (getattr(c.hardware, 'role', '') == 'CYLINDER' or 'CYLINDER' in tags):
+        if c.hardware and getattr(c.hardware, 'role', '') == 'CYLINDER':
             cylinder_hw = cache.hardware_by_id.get(c.hardware_id, c.hardware)
             target_mode = 'CYLINDER'
             continue
 
-        raw_val = _extract_option_param(gc, tags)
+        raw_val = _extract_option_param(gc)
         if raw_val:
             resolved_cyl = _resolve_cylinder(raw_val, cache)
             if resolved_cyl:
@@ -185,13 +195,6 @@ def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> 
                 target_mode = 'CYLINDER'
             else:
                 target_mode = _parse_mode_text(raw_val, target_mode)
-        elif not cylinder_hw:
-            if 'CYLINDER' in tags:
-                target_mode = 'CYLINDER'
-            elif 'KEY_LOCK' in tags:
-                target_mode = 'KEY'
-            elif 'WC_LOCK' in tags:
-                target_mode = 'WC'
 
     state.lock_mode = target_mode
     spec.lock_option_type = MODE_LABELS.get(target_mode, MODE_LABELS['WC'])
@@ -307,8 +310,10 @@ def _calculate_lock_position(state: ItemRuntimeState, cache: OrderReferenceCache
     state.lock_alignment_meta = {'is_manual': is_manual, 'rule': rule_meta}
 
 
-def _resolve_std_lock_height(state: ItemRuntimeState, cache: OrderReferenceCache) -> Tuple[
-    Optional[float], Optional[dict]]:
+def _resolve_std_lock_height(
+        state: ItemRuntimeState,
+        cache: OrderReferenceCache,
+) -> Tuple[Optional[float], Optional[dict]]:
     if not state.product or not state.product.product_family_id or not state.spec.lock_id:
         return None, None
 
@@ -403,14 +408,15 @@ def _parse_mode_text(raw_val: str, default: str) -> str:
     return default
 
 
-def _extract_option_param(gc, item_tags: set) -> str:
+def _extract_option_param(gc) -> str:
     c = gc.customizer
     for i in range(1, 6):
         label = (getattr(c, f'par{i}_label') or '').lower()
         if 'גובה' in label or 'height' in label:
             continue
-        is_option = any(k in label for k in ('נעילה', 'סוג', 'צילינדר', 'option', 'type', 'lock'))
-        if is_option or 'LOCK' not in item_tags:
+        has_options = bool((getattr(c, f'par{i}_options') or '').strip())
+        is_option = has_options or any(k in label for k in ('נעילה', 'סוג', 'צילינדר', 'option', 'type', 'lock'))
+        if is_option:
             val = getattr(gc, f'par{i}') or getattr(c, f'par{i}_value')
             if val is not None and str(val).strip():
                 return str(val).strip()
@@ -432,26 +438,13 @@ def _resolve_cylinder(raw_val: str, cache: OrderReferenceCache) -> Optional[Hard
     return cache.hardware_by_name_role.get((val, 'CYLINDER'))
 
 
-def _resolve_double_door_cylinder(cylinder_hw: Hardware, cache: OrderReferenceCache) -> Hardware:
-    replacement_sku = ''
-    for i in (2, 1, 3):
-        val = (getattr(cylinder_hw, f'par{i}_value') or '').strip()
-        if val and val.upper() not in ('WC', 'CYLINDER', 'KEY'):
-            replacement_sku = val.split('=', 1)[1].strip() if val.upper().startswith('SKU=') else val
-            break
-    if not replacement_sku:
-        return cylinder_hw
-    repl = cache.hardware_by_sku.get(replacement_sku)
-    return repl if (repl and repl.role == 'CYLINDER') else cylinder_hw
-
-
 def _collect_hardware_substitute_conditions(state: ItemRuntimeState) -> List[str]:
     """
-    Собирает все активные ключи условий для JSON `Hardware.substitutes`:
-    - 'outward' при открытии наружу;
-    - 'double_door' для двустворчатой двери;
-    - все теги подключённых кастомизаторов группы (в нижнем регистре, например 'door_closer');
-    - явные условия, добавленные плагинами через state.add_hardware_substitute_condition(...).
+    Collects all active condition keys for Hardware.properties['substitutes']:
+      - 'outward' for outward opening
+      - 'double_door' for double doors
+      - all lowercase tags from active group customizers (e.g. 'door_closer')
+      - explicit conditions added by plugins via state.add_hardware_substitute_condition(...)
     """
     raw: List[str] = []
     if str(getattr(state.item, 'opening', '') or '').strip().upper() in ('OUT', 'OUTWARD', 'החוצה'):
@@ -481,7 +474,7 @@ def _resolve_substituted_hw(
         state: ItemRuntimeState,
         cache: OrderReferenceCache,
 ) -> Optional[Hardware]:
-    """Последовательно применяет подходящие подмены из JSON `substitutes` без зацикливания."""
+    """Sequentially applies matching substitutes from properties['substitutes'] without loops."""
     if not hw or not conditions:
         return hw
 
@@ -504,8 +497,8 @@ def _resolve_substituted_hw(
 
 def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     """
-    Применяет JSON-подмены `Hardware.substitutes` к выбранным замку, цилиндру, ручке и петлям
-    ДО расчёта высот, ЧПУ-макросов и выгрузки в склад.
+    Applies properties['substitutes'] to lock, cylinder, handle, and hinges
+    before calculating heights, CNC macros, and warehouse quantities.
     """
     conditions = _collect_hardware_substitute_conditions(state)
     if not conditions:
@@ -515,7 +508,7 @@ def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCa
     family = getattr(state.product, 'product_family', None) if state.product else None
     family_code = getattr(family, 'code', None)
 
-    # 1. Замок
+    # 1. Lock
     if spec.lock_id:
         curr_lock = cache.hardware_by_id.get(spec.lock_id)
         sub_lock = _resolve_substituted_hw(curr_lock, conditions, family_code, state, cache)
@@ -525,17 +518,15 @@ def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCa
             spec.lock_name = (sub_lock.common_name or '').strip() or sub_lock.name
             state.set_bom_hardware_slot('lock', 'מנעול', sub_lock, cache)
 
-    # 2. Цилиндр (JSON substitutes имеет приоритет; если не задан — остаётся fallback через par1..3_value)
+    # 2. Cylinder
     if state.cylinder_hardware_id:
         curr_cyl = cache.hardware_by_id.get(state.cylinder_hardware_id)
         sub_cyl = _resolve_substituted_hw(curr_cyl, conditions, family_code, state, cache)
-        if curr_cyl and sub_cyl and sub_cyl.id == curr_cyl.id and spec.is_double_door:
-            sub_cyl = _resolve_double_door_cylinder(curr_cyl, cache)
         if sub_cyl and sub_cyl.id != state.cylinder_hardware_id:
             state.cylinder_hardware_id = sub_cyl.id
             state.set_bom_hardware_slot('cylinder', 'צילינדר', sub_cyl, cache)
 
-    # 3. Ручка
+    # 3. Handle
     if state.handle_hardware_id:
         curr_handle = cache.hardware_by_id.get(state.handle_hardware_id)
         sub_handle = _resolve_substituted_hw(curr_handle, conditions, family_code, state, cache)
@@ -545,7 +536,7 @@ def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCa
             spec.handle_name = sub_handle.name
             state.set_bom_hardware_slot('handle', 'ידיות', sub_handle, cache)
 
-    # 4. Петли (после замены _calculate_hinge_positions сам возьмёт высоты новой петли из HingeStandardHeight)
+    # 4. Hinges (heights for the substituted hinge are resolved later in _calculate_hinge_positions)
     if state.hinge_hardware_id:
         curr_hinge = cache.hardware_by_id.get(state.hinge_hardware_id)
         sub_hinge = _resolve_substituted_hw(curr_hinge, conditions, family_code, state, cache)

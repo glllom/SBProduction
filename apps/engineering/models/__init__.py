@@ -1,8 +1,7 @@
 from .bom import BOM
 from .cnc import (
-    CustomizerMacroFile,
     FrontEngravingFile,
-    HardwareMacroFile,
+    HardwareCustomizerMacro,
     PerimeterRoutingFile,
 )
 from .puzzles import (
@@ -29,8 +28,7 @@ __all__ = [
     'ProductionRoute',
     'ProductionRouteStep',
     'PerimeterRoutingFile',
-    'HardwareMacroFile',
-    'CustomizerMacroFile',
+    'HardwareCustomizerMacro',
     'FrontEngravingFile',
     'PuzzleBlockPrototype',
     'PuzzlePreset',

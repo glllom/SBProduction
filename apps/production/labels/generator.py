@@ -1,46 +1,29 @@
 """
-Однопроходный генератор производственных наклеек BarTender / CNC (DoorLabelGenerator).
+Single-pass BarTender / CNC production label generator (DoorLabelGenerator).
 
-Назначение модуля:
-    Заменяет старый многоэтапный DoorLabelService (label_services.py), который 4 раза
-    мутировал черновики наклеек в разных точках пайплайна и плодил N+1 запросы к БД.
-
-Принципы работы:
-    1. Запускается ОДИН раз в конце OrderSpecEngine.execute() — уже ПОСЛЕ того как
-       рассчитаны геометрия, BOM, фурнитура, маршрутизация и выполнено выравнивание
-       высот замков внутри батча (align_batch_lock_heights).
-    2. Использует исключительно предзагруженный OrderReferenceCache (0 запросов к БД
-       при построении черновиков; запись в БД — 1 транзакция bulk_update / bulk_create).
-    3. Единственное место в проекте, где сантиметры переводятся в миллиметры (см * 10 -> мм)
-       для QR-кодов Essepigi / Accord.
-    4. Правило פרט מיוחד (is_special_detail): целевая машина ACCORD_CUSTOM выставляется
-       в calculators/routing.py ТОЛЬКО для наклейки 2 (FINISHING), а генератор формирует
-       для неё путь проекта C:\\Ww8\\PROJECTS\\{order_num}\\d{mark}.pgmx.
+Principles:
+    1. Runs once at the end of OrderSpecEngine.execute(), after geometry, BOM,
+       hardware, routing, and batch lock-height alignment are finalized.
+    2. Uses preloaded OrderReferenceCache exclusively (0 DB queries during draft
+       building; DB sync runs in one transaction via bulk_update / bulk_create).
+    3. Single place where linear dimensions are converted from cm to mm for CNC QR payloads.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from django.db import transaction
 
-from apps.catalog.models import Hardware, MachiningFeature
-from apps.engineering.models import HardwareMacroFile, PerimeterRoutingFile
+from apps.engineering.models import HardwareCustomizerMacro, PerimeterRoutingFile
 from apps.orders.models import Order, OrderItemsGroup
 from apps.production.cnc import MachineContext, MachineRegistry
 from apps.production.engine.cache import OrderReferenceCache
 from apps.production.engine.calculators.base import ItemRuntimeState
 from apps.production.models import DoorLabel
 
-# Теги материалов в SpecBOMItem, которые нужно игнорировать при сборе MachiningFeature фурнитуры
-_MATERIAL_BOM_TAGS = frozenset({
-    'frame', 'covering', 'base', 'filling', 'panel_frame', 'edge',
-    'casing', 'door_casing', 'profile1', 'profile2', 'profile3',
-    'other1', 'other2', 'other3', 'other4', 'other5', 'wood_edge',
-})
-
-# Список полей DoorLabel, обновляемых при пересчёте (счётчики print_count и last_printed_at сохраняются!)
+# DoorLabel fields updated on recalculation (print_count and last_printed_at are preserved).
 _LABEL_UPDATE_FIELDS = [
     'order_number', 'client_name', 'completion_date',
     'item_mark', 'total_items',
@@ -56,29 +39,23 @@ _LABEL_UPDATE_FIELDS = [
 
 class DoorLabelGenerator:
     """
-    Генератор и синхронизатор таблицы DoorLabel для заказа.
+    Generator and synchronizer for the DoorLabel table.
 
-    Жизненный цикл:
-        1. build_drafts_for_order(...) — чистый расчёт в памяти (0 SQL-запросов).
-           Попутно проверяет конфликты и отсутствие HardwareMacroFile по MachiningFeature
-           и добавляет ошибки в state.spec.errors (чтобы их ловил и dry-run валидатор).
-        2. persist_drafts(...) — пакетно обновляет/создаёт записи в DoorLabel
-           с сохранением истории печати (print_count / last_printed_at) и удалением
-           устаревших наклеек только для пересчитанных позиций.
+    Lifecycle:
+        1. build_drafts_for_order(...) - pure in-memory calculation (0 SQL queries).
+        2. persist_drafts(...) - batch updates/creates DoorLabel rows while preserving
+           print history and removing obsolete labels only for recalculated items.
     """
 
     @classmethod
     def build_drafts_for_order(
             cls,
             order: Order,
-            states_by_batch: Dict[str, List[ItemRuntimeState]],
+            states_by_batch: dict[str, list[ItemRuntimeState]],
             cache: OrderReferenceCache,
-    ) -> List[Dict[str, Any]]:
-        """
-        Формирует плоский список словарей-черновиков DoorLabel для всех дверных позиций заказа.
-        Выполняется без обращений к БД (только по OrderReferenceCache).
-        """
-        all_drafts: List[Dict[str, Any]] = []
+    ) -> list[dict[str, Any]]:
+        """Builds a flat list of DoorLabel draft dicts for all door items in the order."""
+        all_drafts: list[dict[str, Any]] = []
         for batch_states in states_by_batch.values():
             for state in batch_states:
                 if not state.spec.has_door:
@@ -93,13 +70,12 @@ class DoorLabelGenerator:
 
     @classmethod
     @transaction.atomic
-    def persist_drafts(cls, order: Order, all_drafts: List[Dict[str, Any]]) -> None:
+    def persist_drafts(cls, order: Order, all_drafts: list[dict[str, Any]]) -> None:
         """
-        Синхронизирует таблицу DoorLabel для пересчитанных позиций заказа:
-            - совпадающие (order_item_id, leaf_role, label_type) обновляются с сохранением print_count;
-            - новые создаются через bulk_create;
-            - устаревшие наклейки для ТЕХ ЖЕ order_item_id (например, дверь стала одинарной
-              или убрали скрытый кант) удаляются; наклейки других батчей не затрагиваются.
+        Synchronizes DoorLabel rows for recalculated order items:
+            - matching (order_item_id, leaf_role, label_type) rows are updated keeping print_count;
+            - new rows are inserted via bulk_create;
+            - obsolete labels for the same order_item_id are deleted; other batches stay untouched.
         """
         if not all_drafts:
             return
@@ -113,9 +89,9 @@ class DoorLabelGenerator:
             )
         }
 
-        active_keys = set()
-        to_create: List[DoorLabel] = []
-        to_update: List[DoorLabel] = []
+        active_keys: set[tuple[int, int, int]] = set()
+        to_create: list[DoorLabel] = []
+        to_update: list[DoorLabel] = []
 
         for draft in all_drafts:
             key = (draft['order_item_id'], draft['leaf_role'], draft['label_type'])
@@ -130,7 +106,7 @@ class DoorLabelGenerator:
             else:
                 to_create.append(DoorLabel(**draft))
 
-        # Удаляем осиротевшие наклейки для пересчитанных дверей (например, сменилась роль створки)
+        # Remove orphaned labels for recalculated items (e.g. leaf role changed).
         obsolete_ids = [
             lbl.id for key, lbl in existing_map.items()
             if key not in active_keys
@@ -149,8 +125,8 @@ class DoorLabelGenerator:
             order: Order,
             state: ItemRuntimeState,
             cache: OrderReferenceCache,
-    ) -> List[Dict[str, Any]]:
-        """Строит комплект наклеек (1-2 створки × 2-3 типа) для одной двери."""
+    ) -> list[dict[str, Any]]:
+        """Builds the label set (1-2 leaves x 2-3 label types) for a single door."""
         spec = state.spec
         item = state.item
         group = state.group
@@ -159,7 +135,7 @@ class DoorLabelGenerator:
         family_id = getattr(product, 'product_family_id', None) if product else None
         front = (getattr(group, 'front', None) or getattr(order, 'front', None)) if group else None
 
-        # 1. Определяем роли створок и набор типов наклеек
+        # 1. Determine leaf roles and label types.
         roles = (
             [DoorLabel.LeafRole.ACTIVE, DoorLabel.LeafRole.PASSIVE]
             if spec.is_double_door
@@ -172,7 +148,7 @@ class DoorLabelGenerator:
         if spec.is_hidden_wood_edge:
             label_types.insert(0, DoorLabel.LabelType.PRE_ROUGHING)
 
-        # 2. Геометрия полотен (напрямую из spec, без вычислений)
+        # 2. Panel geometry and paint flag.
         panels = spec.panel_dimensions or []
         finish_type = str(
             getattr(front, 'finish_type', '')
@@ -185,33 +161,18 @@ class DoorLabelGenerator:
             and finish_type not in ('FORMICA', 'NO_PAINT')
         )
 
-        # 3. Валидация макросов и подписи замка/петель с учётом MachiningFeature
+        # 3. Resolve lock/hinge macros and active handle hardware.
         hinge_id = state.hinge_hardware_id
         if not hinge_id:
             hinge_bi = next((bi for bi in spec.bom_items if str(bi.tag or '').lower() == 'hinge'), None)
             hinge_id = hinge_bi.item_id if hinge_bi else None
 
-        features_by_role = cls._collect_active_machining_features(state, cache, hinge_id=hinge_id)
+        lock_macro = cls._resolve_hardware_macro(spec.lock_id, state, cache)
+        hinge_macro = cls._resolve_hardware_macro(hinge_id, state, cache)
 
-        lock_macro, lock_err = cls._resolve_hardware_macro(
-            hardware_id=spec.lock_id,
-            door_family=door_family,
-            target_role=Hardware.HardwareRole.LOCK,
-            features_by_role=features_by_role,
-            cache=cache,
-        )
-        hinge_macro, hinge_err = cls._resolve_hardware_macro(
-            hardware_id=hinge_id,
-            door_family=door_family,
-            target_role=Hardware.HardwareRole.HINGE,
-            features_by_role=features_by_role,
-            cache=cache,
-        )
-
-        # Активная ручка двери (с учётом возможной замены в spec / BOM, иначе ручка заказа)
-        handle_id = None
+        handle_hw = None
         if spec.has_handle:
-            handle_id = getattr(spec, 'handle_id', None)
+            handle_id = getattr(state, 'handle_hardware_id', None) or getattr(spec, 'handle_id', None)
             if not handle_id:
                 handle_bi = next(
                     (bi for bi in spec.bom_items if str(bi.tag or '').lower() == 'handle'),
@@ -220,43 +181,25 @@ class DoorLabelGenerator:
                 handle_id = handle_bi.item_id if handle_bi else None
             if not handle_id:
                 handle_id = state.order.handle_id
-
-        handle_macro = None
-        if handle_id and door_family:
-            handle_candidates = (
-                    cache.hardware_macros.get((handle_id, door_family.id))
-                    or cache.hardware_macros.get((handle_id, None))
-                    or []
-            )
-            handle_macro = next(
-                (m for m in handle_candidates if m.machining_feature_id is None),
-                handle_candidates[0] if handle_candidates else None,
-            )
-
-        for err_msg in (lock_err, hinge_err):
-            if err_msg:
-                state.add_error(err_msg)
+            if handle_id:
+                handle_hw = cache.hardware_by_id.get(handle_id)
 
         lock_label = cls._format_hardware_label(spec.lock_name, lock_macro)
         hinge_label = cls._format_hardware_label(spec.hinge_name, hinge_macro)
 
-        # 4. Объект макроса фасада, текстовая сводка кастомизаторов и высоты петель
-        front_macro_obj = (
-            getattr(cache, 'front_engraving_files', {}).get(front.id)
-            if front else None
-        )
-        fallback_front_code = cache.front_engravings.get(front.id, "") if front else ""
+        # 4. Front engraving macro, customizer summary, and hinge heights string.
+        front_macro_obj = cache.front_engraving_files.get(front.id) if front else None
+        fallback_front_code = cache.front_engravings.get(front.id, '') if front else ''
         addons_summary = cls._build_addons_summary(spec)
-        hinges_str = " / ".join(
-            f"{float(h):g}"
+        hinges_str = ' / '.join(
+            f'{float(h):g}'
             for h in (spec.hinge_heights or [])[:5]
-            if h not in (None, "", 0)
+            if h not in (None, '', 0)
         )
 
         engraving_data = spec.engraving_data or {}
         cnc_targets = spec.cnc_targets or {}
 
-        # Подпись канта и количество сторон для наклейки
         edge_label = (spec.edge_label or spec.edge_name or spec.wood_edge_type or '')[:64]
         edge_sides = (
             spec.edge_sides
@@ -275,7 +218,7 @@ class DoorLabelGenerator:
         family_name = (getattr(door_family, 'name', '') or '')[:128]
         family_code = (getattr(door_family, 'code', '') or '')[:128]
 
-        drafts: List[Dict[str, Any]] = []
+        drafts: list[dict[str, Any]] = []
         for role in roles:
             panel = (
                 panels[1]
@@ -286,7 +229,6 @@ class DoorLabelGenerator:
             leaf_w_bottom = panel.get('width_bottom')
             leaf_h = panel.get('height', spec.height)
 
-            leaf_mark = cls._format_leaf_item_mark(base_mark, role)
             leaf_direction = (
                 cls._invert_direction_label(base_direction)
                 if role == DoorLabel.LeafRole.PASSIVE
@@ -325,13 +267,13 @@ class DoorLabelGenerator:
                     spec=spec,
                 )
 
-                draft: Dict[str, Any] = {
+                draft: dict[str, Any] = {
                     'order_id': order.id,
                     'order_item_id': item.id,
                     'order_number': order.order_number,
                     'client_name': client_name,
                     'completion_date': order.completion_date,
-                    'item_mark': leaf_mark,
+                    'item_mark': base_mark,
                     'leaf_role': role,
                     'label_type': l_type,
                     'product_family_name': family_name,
@@ -362,7 +304,7 @@ class DoorLabelGenerator:
                     cnc_program=cnc_program,
                     rebate=effective_rebate,
                     macros={
-                        'handle': handle_macro,
+                        'handle': handle_hw,
                         'lock': lock_macro,
                         'hinge': hinge_macro,
                         'front': front_macro_obj,
@@ -377,9 +319,9 @@ class DoorLabelGenerator:
                 lock_label_suffixes = driver.resolve_lock_label_suffixes(ctx, family_code=family_code)
                 if lock_label_suffixes:
                     base_lock_text = (draft['lock_name'] or '').strip()
-                    suffix_text = " ".join(lock_label_suffixes)
+                    suffix_text = ' '.join(lock_label_suffixes)
                     draft['lock_name'] = (
-                        f"{base_lock_text} {suffix_text}" if base_lock_text else suffix_text
+                        f'{base_lock_text} {suffix_text}' if base_lock_text else suffix_text
                     )[:128]
 
                 draft['qr_payload'] = driver.build_qr_payload(ctx)
@@ -390,17 +332,16 @@ class DoorLabelGenerator:
     @staticmethod
     def _resolve_display_dimensions(
             label_type: int,
-            leaf_w: Optional[float],
-            leaf_w_bottom: Optional[float],
-            leaf_h: Optional[float],
-            spec,
-    ) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+            leaf_w: float | None,
+            leaf_w_bottom: float | None,
+            leaf_h: float | None,
+            spec: Any,
+    ) -> tuple[float | None, float | None, float | None]:
         """
-        Возвращает (width, width_bottom, height) в см для отображения на наклейке:
-          - Наклейка 0 (PRE_ROUGHING): минус кант по активным сторонам;
-          - Наклейка 1 (ROUGHING): минус кант для нескрытого канта, для скрытого — полный размер;
-          - Наклейка 2 (FINISHING): полный конечный размер полотна.
-        Флаг has_rebate здесь не учитывается (он относится только к QR-коду станка).
+        Returns (width, width_bottom, height) in cm for label display:
+          - Label 0 (PRE_ROUGHING): minus edge thickness on active sides;
+          - Label 1 (ROUGHING): minus edge thickness for non-hidden edge, full size for hidden edge;
+          - Label 2 (FINISHING): final leaf dimensions.
         """
         if label_type == DoorLabel.LabelType.FINISHING:
             return leaf_w, leaf_w_bottom, leaf_h
@@ -434,7 +375,7 @@ class DoorLabelGenerator:
 
     @staticmethod
     def _cm_to_mm(val: float) -> float:
-        """Единственная точка перевода линейных габаритов полотна из см в мм для ЧПУ."""
+        """Converts linear leaf dimensions from cm to mm for CNC."""
         if val <= 0:
             return 0.0
         return round(val * 10.0, 2)
@@ -443,14 +384,14 @@ class DoorLabelGenerator:
     def _resolve_perimeter_routing(
             cls,
             label_type: int,
-            family_id: Optional[int],
+            family_id: int | None,
             leaf_role: int,
             cache: OrderReferenceCache,
             machine: str = '',
             family_code: str = '',
-    ) -> Tuple[str, bool, Optional[PerimeterRoutingFile]]:
-        """Подбирает имя файла периметральной обработки, флаг rebate и объект PerimeterRoutingFile."""
-        routing_obj: Optional[PerimeterRoutingFile] = None
+    ) -> tuple[str, bool, PerimeterRoutingFile | None]:
+        """Selects perimeter routing filename, rebate flag, and PerimeterRoutingFile object."""
+        routing_obj: PerimeterRoutingFile | None = None
 
         if label_type == DoorLabel.LabelType.PRE_ROUGHING:
             routing_obj = cache.perimeter_pre_roughing
@@ -465,7 +406,7 @@ class DoorLabelGenerator:
         if not raw_filename:
             return '', rebate, routing_obj
 
-        # Для двустворчатых дверей добавляем суффикс _dbl1 / _dbl2 к имени программы
+        # Append _dbl1 / _dbl2 suffix for double doors.
         if leaf_role == DoorLabel.LeafRole.ACTIVE:
             suffix = '_dbl1'
         elif leaf_role == DoorLabel.LeafRole.PASSIVE:
@@ -475,7 +416,7 @@ class DoorLabelGenerator:
 
         if suffix:
             name, ext = os.path.splitext(raw_filename)
-            return (f"{name}{suffix}{ext}" if ext else f"{name}{suffix}"), rebate, routing_obj
+            return (f'{name}{suffix}{ext}' if ext else f'{name}{suffix}'), rebate, routing_obj
 
         return raw_filename, rebate, routing_obj
 
@@ -483,17 +424,17 @@ class DoorLabelGenerator:
     def _build_machine_context(
             cls,
             label_type: int,
-            draft: Dict[str, Any],
-            spec,
-            engraving_data: Dict[str, Any],
+            draft: dict[str, Any],
+            spec: Any,
+            engraving_data: dict[str, Any],
             cnc_program: str = '',
             rebate: bool = False,
-            macros: Optional[Dict[str, Any]] = None,
-            state: Any = None,
-            cache: Any = None,
-            base_width_cm: Optional[float] = None,
-            base_width_bottom_cm: Optional[float] = None,
-            base_height_cm: Optional[float] = None,
+            macros: dict[str, Any] | None = None,
+            state: ItemRuntimeState | None = None,
+            cache: OrderReferenceCache | None = None,
+            base_width_cm: float | None = None,
+            base_width_bottom_cm: float | None = None,
+            base_height_cm: float | None = None,
     ) -> MachineContext:
         raw_thickness = float(spec.leaf_thickness or 0)
         thickness_mm = (
@@ -538,122 +479,65 @@ class DoorLabelGenerator:
         )
 
     @staticmethod
-    def _collect_active_machining_features(
+    def _resolve_hardware_macro(
+            hardware_id: int | None,
             state: ItemRuntimeState,
             cache: OrderReferenceCache,
-            hinge_id: Optional[int],
-    ) -> Dict[str, List[MachiningFeature]]:
-        """
-        Собирает активные MachiningFeature со всей фурнитуры двери (ручка, замок, петли,
-        фурнитура кастомизаторов и SpecBOMItem) из OrderReferenceCache без запросов к БД.
-        """
-        spec = state.spec
-        features_by_role: Dict[str, Dict[int, MachiningFeature]] = {}
+    ) -> HardwareCustomizerMacro | None:
+        """Resolves HardwareCustomizerMacro from active customizers first, then by hardware_id or common_name."""
+        if not hardware_id:
+            return None
 
-        def _register_hw(hw: Optional[Hardware]) -> None:
-            if not hw:
-                return
-            feat = getattr(hw, 'machining_feature', None)
-            if feat:
-                features_by_role.setdefault(feat.affects_role, {})[feat.id] = feat
+        # 1. Exact match among active group customizers.
+        for gc in getattr(state, 'customizers', None) or []:
+            cust = getattr(gc, 'customizer', None)
+            if cust and cust.hardware_id == hardware_id:
+                macro = cache.customizer_macros.get(cust.id)
+                if macro is not None:
+                    return macro
 
-        # 1. Ручка заказа (только если на двери действительно есть ручка)
-        if spec.has_handle and state.order.handle_id:
-            _register_hw(cache.hardware_by_id.get(state.order.handle_id))
+        # 2. Direct reverse lookup by hardware_id (BOM default or substitute).
+        macro = cache.hardware_macros_by_hw_id.get(hardware_id)
+        if macro is not None:
+            return macro
 
-        # 2. Замок и петли
-        if spec.lock_id:
-            _register_hw(cache.hardware_by_id.get(spec.lock_id))
-        if hinge_id:
-            _register_hw(cache.hardware_by_id.get(hinge_id))
+        # 3. Fallback by matching common_name and role (WC/CYLINDER/KEY variants).
+        hw = cache.hardware_by_id.get(hardware_id)
+        hw_cn = (hw.common_name or '').strip() if hw else ''
+        if hw and hw_cn:
+            for candidate in cache.hardware_macros_by_hw_id.values():
+                cand_hw = getattr(candidate.customizer, 'hardware', None)
+                if (
+                        cand_hw
+                        and cand_hw.role == hw.role
+                        and (cand_hw.common_name or '').strip() == hw_cn
+                ):
+                    return candidate
 
-        # 3. Фурнитура и SKU-параметры кастомизаторов
-        for gc in state.customizers:
-            if gc.customizer.hardware_id:
-                _register_hw(cache.hardware_by_id.get(gc.customizer.hardware_id))
-            for i in range(1, 6):
-                raw_val = getattr(gc, f'par{i}', None)
-                if isinstance(raw_val, str) and raw_val.strip().upper().startswith('SKU='):
-                    sku = raw_val.strip().split('=', 1)[1].strip()
-                    if sku:
-                        _register_hw(cache.hardware_by_sku.get(sku))
-
-        # 4. Вся остальная фурнитура из итогового BOM (по item_id и sku)
-        for bi in spec.bom_items:
-            if bi.type != 'hardware' or str(bi.tag or '').lower() in _MATERIAL_BOM_TAGS:
-                continue
-            if bi.item_id and bi.item_id in cache.hardware_by_id:
-                _register_hw(cache.hardware_by_id[bi.item_id])
-            elif bi.sku and bi.sku in cache.hardware_by_sku:
-                _register_hw(cache.hardware_by_sku[bi.sku])
-
-        return {role: list(bucket.values()) for role, bucket in features_by_role.items()}
+        return None
 
     @staticmethod
-    def _resolve_hardware_macro(
-            hardware_id: Optional[int],
-            door_family,
-            target_role: str,
-            features_by_role: Dict[str, List[MachiningFeature]],
-            cache: OrderReferenceCache,
-    ) -> Tuple[Optional[HardwareMacroFile], Optional[str]]:
-        """
-        Подбирает HardwareMacroFile из кэша с учётом MachiningFeature.
-        Возвращает (macro_obj, error_message).
-        """
-        if not hardware_id or not door_family:
-            return None, None
-
-        role_features = features_by_role.get(target_role, [])
-        if len(role_features) > 1:
-            names = ", ".join(f.name for f in role_features)
-            return None, f"התנגשות מאפייני עיבוד עבור {target_role}: {names}"
-
-        family_candidates = cache.hardware_macros.get((hardware_id, door_family.id), [])
-        global_candidates = cache.hardware_macros.get((hardware_id, None), [])
-
-        if len(role_features) == 1:
-            feature = role_features[0]
-            macro = (
-                    next((m for m in family_candidates if m.machining_feature_id == feature.id), None)
-                    or next((m for m in global_candidates if m.machining_feature_id == feature.id), None)
-            )
-            if not macro or not macro.file_name:
-                return None, f"חסר קובץ מאקרו עבור '{feature.name}' למשפחת '{door_family.name}'"
-            return macro, None
-
-        macro = (
-                next((m for m in family_candidates if m.machining_feature_id is None), None)
-                or next((m for m in global_candidates if m.machining_feature_id is None), None)
-        )
-        return macro, None
-
-    @staticmethod
-    def _format_hardware_label(base_name: str, macro: Optional[HardwareMacroFile]) -> str:
-        """Формирует понятное оператору название замка/петель для печати на наклейке."""
+    def _format_hardware_label(base_name: str, macro: HardwareCustomizerMacro | None) -> str:
+        """Formats operator-facing lock/hinge label text."""
         if macro and macro.label_name and macro.label_name.strip():
             return macro.label_name.strip()[:128]
-        if macro and macro.machining_feature_id:
-            feat_name = macro.machining_feature.name
-            text = f"{base_name} — {feat_name}" if base_name else feat_name
-            return text[:128]
         return (base_name or '')[:128]
 
     @staticmethod
-    def _build_addons_summary(spec) -> str:
-        """Собирает текстовую сводку доп. кастомизаторов наклейки (разделитель ' | ')."""
-        parts: List[str] = []
+    def _build_addons_summary(spec: Any) -> str:
+        """Builds a pipe-separated summary of label customizers."""
+        parts: list[str] = []
         for c in spec.label_customizers or []:
-            p_strs = [f"{p.label}:{p.value}" for p in (c.params or [])]
+            p_strs = [f'{p.label}:{p.value}' for p in (c.params or [])]
             if p_strs:
                 parts.append(f"{c.name} ({', '.join(p_strs)})")
             elif c.name:
                 parts.append(c.name)
-        return " | ".join(parts)
+        return ' | '.join(parts)
 
     @staticmethod
     def _invert_direction_label(direction: str) -> str:
-        """Инвертирует направление открывания для пассивной створки (R<->L, ימין<->שמאל)."""
+        """Inverts opening direction for the passive leaf (R<->L, ימין<->שמאל)."""
         raw = str(direction or '').strip()
         if not raw:
             return ''
@@ -671,12 +555,3 @@ class DoorLabelGenerator:
         if 'שמאל' in raw:
             return raw.replace('שמאל', 'ימין')
         return raw
-
-    @staticmethod
-    def _format_leaf_item_mark(base_mark: str, leaf_role: int) -> str:
-        """Для двустворчатых дверей добавляет פ (активная) или ק (пассивная)."""
-        if leaf_role == DoorLabel.LeafRole.ACTIVE:
-            return f"{base_mark}פ"
-        if leaf_role == DoorLabel.LeafRole.PASSIVE:
-            return f"{base_mark}ק"
-        return base_mark

@@ -33,40 +33,89 @@ def _matches_product_scope(scoped_obj, product_model) -> bool:
     return False
 
 
-class SubstitutesMixin:
-    """Общая логика поиска и валидации JSON-подмен по SKU для Material и Hardware."""
+class PropertiesMixin(models.Model):
+    """Shared JSON properties, physical traits, and SKU substitution logic for Material and Hardware."""
+
+    properties = models.JSONField(
+        'מאפיינים והחלפות (JSON)',
+        default=dict,
+        blank=True,
+        help_text='לדוגמה: {"traits": ["no_rosette"], "lock_mode": "WC", "substitutes": {"outward": "sku_2"}}',
+    )
+
+    class Meta:
+        abstract = True
+
+    def get_prop(self, key: str, default=None):
+        """Returns a top-level value from properties."""
+        if not isinstance(self.properties, dict):
+            return default
+        return self.properties.get(key, default)
+
+    def get_numeric_prop(self, key: str) -> float | None:
+        """Safely extracts a numeric value from properties[key]."""
+        raw = self.get_prop(key)
+        if raw in (None, ''):
+            return None
+        try:
+            return float(str(raw).strip().replace(',', '.'))
+        except ValueError:
+            return None
+
+    def get_traits(self) -> list[str]:
+        """Returns normalized physical trait codes from properties['traits']."""
+        raw = self.get_prop('traits')
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, list):
+            return []
+        return [str(t).strip() for t in raw if str(t).strip()]
 
     def get_substitute_sku(self, condition: str) -> str | None:
-        """Возвращает SKU подменного элемента для заданного ключа (или None)."""
-        if not isinstance(self.substitutes, dict) or not condition:
+        """Returns substitute SKU for the given condition from properties['substitutes']."""
+        subs = self.get_prop('substitutes')
+        if not isinstance(subs, dict) or not condition:
             return None
-        raw = self.substitutes.get(condition)
+        raw = subs.get(condition)
         if raw is None:
             target = str(condition).strip().lower()
-            for key, val in self.substitutes.items():
+            for key, val in subs.items():
                 if str(key).strip().lower() == target:
                     raw = val
                     break
         sku = str(raw).strip() if raw else ''
         return sku or None
 
-    def validate_substitutes(self) -> None:
-        if self.substitutes in (None, ''):
-            self.substitutes = {}
+    def validate_properties(self) -> None:
+        """Validates properties JSON structure, traits list, and substitute SKUs."""
+        if self.properties in (None, ''):
+            self.properties = {}
             return
-        if not isinstance(self.substitutes, dict):
-            raise ValidationError({'substitutes': 'שדה החלופות חייב להיות אובייקט JSON.'})
+        if not isinstance(self.properties, dict):
+            raise ValidationError({'properties': 'שדה המאפיינים חייב להיות אובייקט JSON.'})
+
+        traits = self.properties.get('traits')
+        if traits is not None and not (
+                isinstance(traits, list) and all(isinstance(t, str) and t.strip() for t in traits)
+        ):
+            raise ValidationError({'properties': 'המפתח "traits" חייב להיות רשימת מחרוזות לא ריקות.'})
+
+        subs = self.properties.get('substitutes')
+        if subs is None:
+            return
+        if not isinstance(subs, dict):
+            raise ValidationError({'properties': 'המפתח "substitutes" חייב להיות אובייקט JSON.'})
 
         target_skus: dict[str, str] = {}
-        for key, val in self.substitutes.items():
+        for key, val in subs.items():
             key_clean = str(key or '').strip()
             if not key_clean:
-                raise ValidationError({'substitutes': 'מפתח בתנאי החלפה לא יכול להיות ריק.'})
+                raise ValidationError({'properties': 'מפתח בתנאי החלפה לא יכול להיות ריק.'})
             if not isinstance(val, str) or not val.strip():
-                raise ValidationError({'substitutes': f'הערך עבור "{key_clean}" חייב להיות מק"ט (מחרוזת לא ריקה).'})
+                raise ValidationError({'properties': f'הערך עבור "{key_clean}" חייב להיות מק"ט (מחרוזת לא ריקה).'})
             sku = val.strip()
             if self.sku and sku == self.sku.strip():
-                raise ValidationError({'substitutes': f'פריט לא יכול להפנות לעצמו תחת "{key_clean}".'})
+                raise ValidationError({'properties': f'פריט לא יכול להפנות לעצמו תחת "{key_clean}".'})
             target_skus[key_clean] = sku
 
         if target_skus:
@@ -75,7 +124,7 @@ class SubstitutesMixin:
             )
             missing = [f'{k} -> {sku}' for k, sku in target_skus.items() if sku not in existing]
             if missing:
-                raise ValidationError({'substitutes': f'מק"טים חלופיים לא נמצאו בקטלוג: {", ".join(missing)}'})
+                raise ValidationError({'properties': f'מק"טים חלופיים לא נמצאו בקטלוג: {", ".join(missing)}'})
 
 
 # ==========================================
@@ -106,25 +155,23 @@ class ProductFamily(models.Model):
         ProductType,
         on_delete=models.PROTECT,
         related_name='families',
-        verbose_name='משפחת מוצרים'
+        verbose_name='משפחת מוצרים',
     )
     name = models.CharField('שם', max_length=100)
     code = models.CharField('קוד', max_length=32, unique=True)
     description = models.TextField('תיאור', blank=True)
     active = models.BooleanField('פעיל', default=True)
     supports_split_installation = models.BooleanField('ניתן להתקין בשני שלבים', default=False)
-    default_value_for_frame = models.CharField('עובי משקוף ברירת מחדל', max_length=255, blank=True, default='')
     has_handle = models.BooleanField('ידית', default=True)
     has_door = models.BooleanField('יש דלת', default=True)
     has_frame = models.BooleanField('יש משקוף', default=True)
 
-    thickness = models.FloatField('עובי', default=0.0)
     allowed_direction = models.CharField(
-        "כיוון פתיחה מותר",
+        'כיוון פתיחה מותר',
         max_length=10,
         choices=AllowedDirection.choices,
         default=AllowedDirection.BOTH,
-        help_text="מגביל את כיוון הפתיחה המותר של הדלת לדגם זה",
+        help_text='מגביל את כיוון הפתיחה המותר של הדלת לדגם זה',
     )
 
     class Meta:
@@ -184,7 +231,7 @@ class Front(models.Model):
         Series,
         on_delete=models.CASCADE,
         related_name='fronts',
-        verbose_name='סדרה'
+        verbose_name='סדרה',
     )
     name = models.CharField('שם', max_length=100)
     code = models.CharField('קוד/SKU', max_length=50, blank=True)
@@ -195,7 +242,7 @@ class Front(models.Model):
         'סוג גימור',
         max_length=20,
         choices=FinishType.choices,
-        default=FinishType.PAINT
+        default=FinishType.PAINT,
     )
 
     class Meta:
@@ -226,7 +273,7 @@ class Color(models.Model):
 # 3. HARDWARE & MATERIALS
 # ==========================================
 
-class Hardware(SubstitutesMixin, models.Model):
+class Hardware(PropertiesMixin):
     """
     General hardware components (locks, hinges, etc.)
     """
@@ -240,14 +287,14 @@ class Hardware(SubstitutesMixin, models.Model):
 
     class RuleTag(models.TextChoices):
         STANDARD = 'STANDARD', 'רגיל (לפי יחידות)'
-        MATCH_LEAF_WIDTH = 'MATCH_LEAF_WIDTH', 'התאמת מידה לפי רוחב כנף (par1 = אורך בס"מ)'
-        MATCH_LEAF_HEIGHT = 'MATCH_LEAF_HEIGHT', 'התאמת מידה לפי גובה כנף (par1 = אורך בס"מ)'
+        MATCH_LEAF_WIDTH = 'MATCH_LEAF_WIDTH', 'התאמת מידה לפי רוחב כנף (length_cm = אורך בס"מ)'
+        MATCH_LEAF_HEIGHT = 'MATCH_LEAF_HEIGHT', 'התאמת מידה לפי גובה כנף (length_cm = אורך בס"מ)'
         HEIGHT_METERS = 'HEIGHT_METERS', 'התאמת מידה לפי גובה (עיגול ל-0.5 מ׳)'
         PERIMETER_METERS = 'PERIMETER_METERS', 'חישוב מטראז׳ היקף (אטמים / גומי)'
         ONLY_IF_PANEL_PAINTED = 'ONLY_IF_PANEL_PAINTED', 'רק אם הכנף צבועה'
         ONLY_IF_FRAME_PAINTED = 'ONLY_IF_FRAME_PAINTED', 'רק אם המשקוף צבוע'
         ONLY_IF_HAS_FRAME = 'ONLY_IF_HAS_FRAME', 'רק אם יש משקוף'
-        BUNDLE = 'BUNDLE', 'ערכה וירטואלית (כמות מ-par1, ללא תנאי)'
+        BUNDLE = 'BUNDLE', 'ערכה וירטואלית (כמות מ-qty, ללא תנאי)'
         CONDITIONAL_BUNDLE = 'CONDITIONAL_BUNDLE', 'סט וירטואלי (לפי חוקי צביעה של הרכיבים)'
 
     name = models.CharField('שם', max_length=255)
@@ -256,16 +303,9 @@ class Hardware(SubstitutesMixin, models.Model):
         max_length=20,
         choices=HardwareRole.choices,
         default=HardwareRole.OTHER,
-        db_index=True
+        db_index=True,
     )
     sku = models.CharField('מק"ט', max_length=100, unique=True)
-    substitutes = models.JSONField(
-        'פרזול חלופי (JSON)',
-        default=dict,
-        blank=True,
-        help_text='מילון תנאי → מק"ט חלופי. דוגמה: {"door_closer": "hrdw_hinge_heavy", "double_door": "hrdw_cyl_dbl"}',
-    )
-    price = models.DecimalField('מחיר', max_digits=10, decimal_places=2, default=0)
     description = models.TextField('תיאור', blank=True)
     is_warehouse_item = models.BooleanField(
         'ניפוק מהמחסן',
@@ -277,20 +317,20 @@ class Hardware(SubstitutesMixin, models.Model):
     product_types = models.ManyToManyField(
         ProductType,
         blank=True,
-        related_name="hardware_items",
-        verbose_name="משפחות מוצרים",
+        related_name='hardware_items',
+        verbose_name='משפחות מוצרים',
     )
     product_families = models.ManyToManyField(
         ProductFamily,
         blank=True,
-        related_name="hardware_items",
-        verbose_name="דגמים",
+        related_name='hardware_items',
+        verbose_name='דגמים',
     )
     product_models = models.ManyToManyField(
-        "ProductModel",
+        'ProductModel',
         blank=True,
-        related_name="hardware_items",
-        verbose_name="תתי-דגמים",
+        related_name='hardware_items',
+        verbose_name='תתי-דגמים',
     )
     components = models.ManyToManyField(
         'self',
@@ -307,7 +347,7 @@ class Hardware(SubstitutesMixin, models.Model):
         blank=True,
         default='',
         db_index=True,
-        help_text='מזהה משותף לרכיבים דומים (למשל: סוג אטם, כיסויי ציר)'
+        help_text='מזהה משותף לרכיבים דומים (למשל: סוג אטם, כיסויי ציר)',
     )
     color = models.ForeignKey(
         'Color',
@@ -315,15 +355,7 @@ class Hardware(SubstitutesMixin, models.Model):
         null=True,
         blank=True,
         related_name='hardware_items',
-        verbose_name='גוון / צבע'
-    )
-    machining_feature = models.ForeignKey(
-        'MachiningFeature',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='hardware_items',
-        verbose_name='מאפיין עיבוד מיוחד'
+        verbose_name='גוון / צבע',
     )
 
     rule_tag = models.CharField(
@@ -331,21 +363,8 @@ class Hardware(SubstitutesMixin, models.Model):
         max_length=32,
         choices=RuleTag.choices,
         default=RuleTag.STANDARD,
-        db_index=True
+        db_index=True,
     )
-
-    # --- Метаданные (3 универсальных параметра с запасом) ---
-    par1_label = models.CharField('שם פרמטר 1', max_length=100, blank=True, default='')
-    par1_value = models.CharField('ערך פרמטר 1', max_length=255, blank=True, default='')
-    par1_desc = models.CharField('תיאור פרמטר 1', max_length=255, blank=True, default='')
-
-    par2_label = models.CharField('שם פרמטר 2', max_length=100, blank=True, default='')
-    par2_value = models.CharField('ערך פרמטר 2', max_length=255, blank=True, default='')
-    par2_desc = models.CharField('תיאור פרמטר 2', max_length=255, blank=True, default='')
-
-    par3_label = models.CharField('שם פרמטר 3', max_length=100, blank=True, default='')
-    par3_value = models.CharField('ערך פרמטר 3', max_length=255, blank=True, default='')
-    par3_desc = models.CharField('תיאור פרמטר 3', max_length=255, blank=True, default='')
 
     class Meta:
         verbose_name = 'פרזול'
@@ -355,17 +374,6 @@ class Hardware(SubstitutesMixin, models.Model):
     def code(self):
         return self.sku
 
-    def get_numeric_par(self, index: int = 1) -> float | None:
-        """Безопасно извлекает числовое значение из par1_value..par3_value."""
-        raw = getattr(self, f'par{index}_value', '') or ''
-        cleaned = str(raw).strip().replace(',', '.')
-        if not cleaned:
-            return None
-        try:
-            return float(cleaned)
-        except ValueError:
-            return None
-
     def __str__(self):
         return f"{self.name} ({self.sku})"
 
@@ -374,36 +382,13 @@ class Hardware(SubstitutesMixin, models.Model):
 
     def clean(self):
         super().clean()
-        self.validate_substitutes()
+        self.validate_properties()
 
 
-class MachiningFeature(models.Model):
-    code = models.SlugField(unique=True, verbose_name='קוד')
-    name = models.CharField(max_length=100, verbose_name='מאפיין עיבוד')
-    affects_role = models.CharField(
-        max_length=20,
-        choices=Hardware.HardwareRole.choices,
-        verbose_name='משפיע על מקרו של',
-    )
-
-    class Meta:
-        verbose_name = 'מאפיין עיבוד מיוחד'
-        verbose_name_plural = 'מאפייני עיבוד מיוחדים'
-
-    def __str__(self):
-        return f"{self.name} ({self.get_affects_role_display()})"
-
-
-class Material(SubstitutesMixin, models.Model):
+class Material(PropertiesMixin):
     name = models.CharField('שם', max_length=255)
     common_name = models.CharField('שם רגיל', max_length=255, blank=True, default='')
 
-    substitutes = models.JSONField(
-        'חומרים חלופיים (JSON)',
-        default=dict,
-        blank=True,
-        help_text='מילון תנאי → מק"ט חלופי. דוגמה: {"outward": "pfl44", "double_door": "edge_beech_hidden_1_7"}',
-    )
     sku = models.CharField('מק"ט', max_length=100, unique=True)
     material_type = models.CharField('סוג חומר', max_length=20)
 
@@ -418,7 +403,6 @@ class Material(SubstitutesMixin, models.Model):
         related_name='materials',
         verbose_name='גוון / צבע',
     )
-    price_per_unit = models.DecimalField('מחיר ליחידה', max_digits=10, decimal_places=2, default=0)
     unit_of_measure = models.CharField('יחידת מידה', max_length=20, default='pcs')
 
     class Meta:
@@ -430,7 +414,7 @@ class Material(SubstitutesMixin, models.Model):
 
     def clean(self):
         super().clean()
-        self.validate_substitutes()
+        self.validate_properties()
 
 
 # ==========================================
@@ -453,13 +437,13 @@ class ProductModel(models.Model):
         ProductFamily,
         on_delete=models.PROTECT,
         related_name='products',
-        verbose_name='דגם'
+        verbose_name='דגם',
     )
     series = models.ForeignKey(
         Series,
         on_delete=models.PROTECT,
         related_name='products',
-        verbose_name='סדרה'
+        verbose_name='סדרה',
     )
 
     parent_model = models.ForeignKey(
@@ -468,13 +452,13 @@ class ProductModel(models.Model):
         null=True,
         blank=True,
         related_name='derived_models',
-        verbose_name='תת-דגם אב'
+        verbose_name='תת-דגם אב',
     )
     required_customizers = models.ManyToManyField(
         'Customizer',
         blank=True,
         related_name='required_for_products',
-        verbose_name='קסטומייזרים חובה'
+        verbose_name='קסטומייזרים חובה',
     )
 
     class Meta:
@@ -554,50 +538,46 @@ class Customizer(models.Model):
         unique=True,
         db_index=True,
         verbose_name='קוד / מק"ט קסטומייזר',
-        help_text="קוד ייחודי לחיפוש מהיר על ידי מנהל (למשל cmz1)",
+        help_text='קוד ייחודי לחיפוש מהיר',
     )
-    name = models.CharField(max_length=255, verbose_name="שם")
-    description = models.TextField(
-        blank=True, null=True, verbose_name="תיאור"
-    )
-    active = models.BooleanField(
-        default=True, verbose_name="פעיל", db_index=True
-    )
+    name = models.CharField(max_length=255, verbose_name='שם')
+    description = models.TextField(blank=True, null=True, verbose_name='תיאור')
+    active = models.BooleanField(default=True, verbose_name='פעיל', db_index=True)
 
     hidden_in_sales = models.BooleanField(
         default=False,
         db_index=True,
-        verbose_name="מוסתר במכירות (טכני)",
-        help_text="אם מסומן, הקסטומייזר לא יופיע בחיפוש בהזמנה (משמש כתחליף טכני לפתיחה החוצה)",
+        verbose_name='מוסתר במכירות (טכני)',
+        help_text='אם מסומן, הקסטומייזר לא יופיע בחיפוש בהזמנה (משמש כתחליף טכני לפתיחה החוצה)',
     )
     outward_replacement = models.ForeignKey(
-        "self",
+        'self',
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="inward_originals",
-        verbose_name="תחליף לפתיחה החוצה (OUT)",
-        help_text="קסטומייזר שיחליף את הנוכחי אוטומטית עבור דלתות הנפתחות החוצה",
+        related_name='inward_originals',
+        verbose_name='תחליף לפתיחה החוצה (OUT)',
+        help_text='קסטומייזר שיחליף את הנוכחי אוטומטית עבור דלתות הנפתחות החוצה',
     )
 
     # --- Catalog hierarchy link (Optional / Nullable) ---
     product_types = models.ManyToManyField(
-        "ProductType",
+        'ProductType',
         blank=True,
-        related_name="customizers",
-        verbose_name="משפחות מוצרים",
+        related_name='customizers',
+        verbose_name='משפחות מוצרים',
     )
     product_families = models.ManyToManyField(
-        "ProductFamily",
+        'ProductFamily',
         blank=True,
-        related_name="customizers",
-        verbose_name="דגמים",
+        related_name='customizers',
+        verbose_name='דגמים',
     )
     product_models = models.ManyToManyField(
-        "ProductModel",
+        'ProductModel',
         blank=True,
-        related_name="customizers",
-        verbose_name="תתי-דגמים",
+        related_name='customizers',
+        verbose_name='תתי-דגמים',
     )
 
     hardware = models.ForeignKey(
@@ -605,186 +585,71 @@ class Customizer(models.Model):
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="customizers",
-        verbose_name="פרזול",
-        help_text="קישור ישיר לפריט במחסן להזמנה אוטומטית",
+        related_name='customizers',
+        verbose_name='פרזול',
+        help_text='קישור ישיר לפריט במחסן להזמנה אוטומטית',
     )
 
     # --- Engine/Pipeline settings (Strategy & Chain of Responsibility) ---
     tag = models.CharField(
         max_length=100,
         db_index=True,
-        verbose_name="תג / אלגוריתם",
-        help_text="תגיות מופרדות בפסיקים לקביעת דוחות, מדבקות ותנאי החלפה (למשל: ON_LABEL, DOORS_REPORT, FRAMES_REPORT, DOOR_CLOSER).",
+        verbose_name='תג / אלגוריתם',
+        help_text='תגיות מופרדות בפסיקים לקביעת דוחות, מדבקות ותנאי החלפה',
     )
     plugin_code = models.CharField(
         max_length=64,
         blank=True,
         default='',
         db_index=True,
-        verbose_name="פלאגין עיבוד (Plugin)",
-        help_text="לוגיקה מיוחדת לקסטומייזר (השאירו ריק עבור התנהגות רגילה של המערכת).",
+        verbose_name='פלאגין עיבוד (Plugin)',
+        help_text='לוגיקה מיוחדת לקסטומייזר (השאירו ריק עבור התנהגות רגילה של המערכת).',
     )
 
     bom_overrides = models.JSONField(
         default=dict,
         blank=True,
-        verbose_name="דריסות BOM",
+        verbose_name='דריסות BOM',
         help_text='JSON בפורמט: {"materials": {"filling": "SKU", "covering": ""}, "pictograms": {"filling_preset": "שם פריסט"}}. מחרוזת ריקה "" מסירה את החומר.',
     )
 
     # --- Parameters 1..5 (Labels, Required Flags, Default Values, Hints) ---
-    par1_label = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 1: תווית",
-    )
-    par1_required = models.BooleanField(
-        default=False,
-        verbose_name="פרמטר 1: שדה חובה",
-    )
-    par1_value = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 1: ערך ברירת מחדל",
-    )
-    par1_hint = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 1: רמז",
-    )
+    par1_label = models.CharField(max_length=100, blank=True, null=True, verbose_name='פרמטר 1: תווית')
+    par1_required = models.BooleanField(default=False, verbose_name='פרמטר 1: שדה חובה')
+    par1_value = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 1: ערך ברירת מחדל')
+    par1_hint = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 1: רמז')
 
-    par2_label = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 2: תווית",
-    )
-    par2_required = models.BooleanField(
-        default=False,
-        verbose_name="פרמטר 2: שדה חובה",
-    )
-    par2_value = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 2: ערך ברירת מחדל",
-    )
-    par2_hint = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 2: רמז",
-    )
+    par2_label = models.CharField(max_length=100, blank=True, null=True, verbose_name='פרמטר 2: תווית')
+    par2_required = models.BooleanField(default=False, verbose_name='פרמטר 2: שדה חובה')
+    par2_value = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 2: ערך ברירת מחדל')
+    par2_hint = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 2: רמז')
 
-    par3_label = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 3: תווית",
-    )
-    par3_required = models.BooleanField(
-        default=False,
-        verbose_name="פרמטר 3: שדה חובה",
-    )
-    par3_value = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 3: ערך ברירת מחדל",
-    )
-    par3_hint = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 3: רמז",
-    )
+    par3_label = models.CharField(max_length=100, blank=True, null=True, verbose_name='פרמטר 3: תווית')
+    par3_required = models.BooleanField(default=False, verbose_name='פרמטר 3: שדה חובה')
+    par3_value = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 3: ערך ברירת מחדל')
+    par3_hint = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 3: רמז')
 
-    par4_label = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 4: תווית",
-    )
-    par4_required = models.BooleanField(
-        default=False,
-        verbose_name="פרמטר 4: שדה חובה",
-    )
-    par4_value = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 4: ערך ברירת מחדל",
-    )
-    par4_hint = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 4: רמז",
-    )
+    par4_label = models.CharField(max_length=100, blank=True, null=True, verbose_name='פרמטר 4: תווית')
+    par4_required = models.BooleanField(default=False, verbose_name='פרמטר 4: שדה חובה')
+    par4_value = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 4: ערך ברירת מחדל')
+    par4_hint = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 4: רמז')
 
-    par5_label = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 5: תווית",
-    )
-    par5_required = models.BooleanField(
-        default=False,
-        verbose_name="פרמטר 5: שדה חובה",
-    )
-    par5_value = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 5: ערך ברירת מחדל",
-    )
-    par5_hint = models.CharField(
-        max_length=255,
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 5: רמז",
-    )
+    par5_label = models.CharField(max_length=100, blank=True, null=True, verbose_name='פרמטר 5: תווית')
+    par5_required = models.BooleanField(default=False, verbose_name='פרמטר 5: שדה חובה')
+    par5_value = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 5: ערך ברירת מחדל')
+    par5_hint = models.CharField(max_length=255, blank=True, null=True, verbose_name='פרמטר 5: רמז')
 
-    par1_options = models.TextField(
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 1: אפשרויות",
-        help_text="אפשרויות מופרדות בפסיקים. לפריטי מלאי השתמשו ב-SKU=קידומת:תווית (למשל SKU=hrdw121-12:צילינדר), ולערכים כלליים ב-KEY:תווית (למשל NONE:ללא, WC:תפוס/פנוי).",
-    )
-    par2_options = models.TextField(
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 2: אפשרויות",
-        help_text="אפשרויות מופרדות בפסיקים. לפריטי מלאי השתמשו ב-SKU=קידומת:תווית (למשל SKU=hrdw121-12:צילינדר), ולערכים כלליים ב-KEY:תווית (למשל NONE:ללא, WC:תפוס/פנוי).",
-    )
-    par3_options = models.TextField(
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 3: אפשרויות",
-        help_text="אפשרויות מופרדות בפסיקים. לפריטי מלאי השתמשו ב-SKU=קידומת:תווית (למשל SKU=hrdw121-12:צילינדר), ולערכים כלליים ב-KEY:תווית (למשל NONE:ללא, WC:תפוס/פנוי).",
-    )
-    par4_options = models.TextField(
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 4: אפשרויות",
-        help_text="אפשרויות מופרדות בפסיקים. לפריטי מלאי השתמשו ב-SKU=קידומת:תווית (למשל SKU=hrdw121-12:צילינדר), ולערכים כלליים ב-KEY:תווית (למשל NONE:ללא, WC:תפוס/פנוי).",
-    )
-    par5_options = models.TextField(
-        blank=True,
-        null=True,
-        verbose_name="פרמטר 5: אפשרויות",
-        help_text="אפשרויות מופרדות בפסיקים. לפריטי מלאי השתמשו ב-SKU=קידומת:תווית (למשל SKU=hrdw121-12:צילינדר), ולערכים כלליים ב-KEY:תווית (למשל NONE:ללא, WC:תפוס/פנוי).",
-    )
+    par1_options = models.TextField(blank=True, null=True, verbose_name='פרמטר 1: אפשרויות', help_text='')
+    par2_options = models.TextField(blank=True, null=True, verbose_name='פרמטר 2: אפשרויות', help_text='')
+    par3_options = models.TextField(blank=True, null=True, verbose_name='פרמטר 3: אפשרויות', help_text='')
+    par4_options = models.TextField(blank=True, null=True, verbose_name='פרמטר 4: אפשרויות', help_text='')
+    par5_options = models.TextField(blank=True, null=True, verbose_name='פרמטר 5: אפשרויות', help_text='')
 
     class Meta:
-        db_table = "customizers"
-        verbose_name = "קסטומייזר / אפשרות"
-        verbose_name_plural = "קסטומייזרים / אפשרויות"
-        ordering = ["tag", "code"]
+        db_table = 'customizers'
+        verbose_name = 'קסטומייזר / אפשרות'
+        verbose_name_plural = 'קסטומייזרים / אפשרויות'
+        ordering = ['tag', 'code']
 
     def __str__(self):
         return f"[{self.code}] {self.name}"
@@ -794,7 +659,7 @@ class Customizer(models.Model):
         Parses the raw comma-separated option string into a structured list of key-value tuples.
         """
         field_name = f"par{par_number}_options"
-        options_str = getattr(self, field_name, "") or ""
+        options_str = getattr(self, field_name, '') or ''
         if not options_str:
             return []
 
@@ -844,7 +709,7 @@ class Customizer(models.Model):
         errors = {}
 
         if self.outward_replacement_id and self.outward_replacement_id == self.id:
-            errors['outward_replacement'] = "קסטומייזר לא יכול להפנות לעצמו כתחליף."
+            errors['outward_replacement'] = 'קסטומייזר לא יכול להפנות לעצמו כתחליף.'
 
         skus_to_check = set()
         field_to_skus = {}

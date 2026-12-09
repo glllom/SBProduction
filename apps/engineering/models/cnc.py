@@ -3,12 +3,12 @@ import re
 from django.core.exceptions import ValidationError
 from django.db import models
 
-_PLACEHOLDER_RE = re.compile(r'{(par[1-5]|value)}')
+_PLACEHOLDER_RE = re.compile(r'\{(par[1-5]|value)\}')
 _PAR_NAME_RE = re.compile(r'^par([1-5])$')
 
 
 class MachineParamsMixin(models.Model):
-    """Общий миксин машинозависимых параметров для всех таблиц макросов ЧПУ."""
+    """Shared machine-dependent JSON parameters mixin for all CNC macro tables."""
 
     params = models.JSONField(
         default=dict,
@@ -22,11 +22,11 @@ class MachineParamsMixin(models.Model):
 
     def get_param(self, machine: str, key: str, family_code: str = '', default=None):
         """
-        Ищет параметр в params по приоритету:
+        Resolves a parameter from params by priority:
           1. params[MACHINE]["by_family"][family_code][key]
           2. params[MACHINE][key]
-          3. params["by_family"][family_code][key]  (общее переопределение по семейству)
-          4. params[key]                            (общий параметр в корне JSON)
+          3. params["by_family"][family_code][key]
+          4. params[key]
           5. default
         """
         data = self.params if isinstance(self.params, dict) else {}
@@ -68,9 +68,9 @@ class MachineParamsMixin(models.Model):
 
     def get_macro_name(self, machine: str, family_code: str = '') -> str:
         """
-        Возвращает имя/код макроса для станка:
-        ищет ключ 'name' (станок+семейство -> станок -> корень JSON),
-        иначе откатывается на поле модели file_name.
+        Returns the macro name/code for the target machine:
+        checks 'name' (machine+family -> machine -> family -> root JSON),
+        falling back to model field file_name.
         """
         val = self.get_param(machine, 'name', family_code=family_code)
         if val is None or val == '':
@@ -78,7 +78,7 @@ class MachineParamsMixin(models.Model):
         return str(val).strip()
 
 
-class CustomizerMacroFile(MachineParamsMixin):
+class HardwareCustomizerMacro(MachineParamsMixin):
     customizer = models.OneToOneField(
         'catalog.Customizer',
         on_delete=models.CASCADE,
@@ -89,16 +89,22 @@ class CustomizerMacroFile(MachineParamsMixin):
         max_length=100,
         blank=True,
         default='',
-        verbose_name="שם קובץ / מאקרו",
-        help_text="השאר ריק אם ההתאמה רק משנה פרמטר של מנעול/ציר דרך params.",
+        verbose_name='שם קובץ / מאקרו',
+        help_text='השאר ריק אם ההתאמה רק מוסיפה סיומת למנעול/ציר דרך params.',
     )
-    description = models.CharField(max_length=255, blank=True, verbose_name="תיאור")
+    label_name = models.CharField(
+        max_length=128,
+        blank=True,
+        default='',
+        verbose_name='שם להדפסה על מדבקה',
+        help_text='טקסט קצר למפעיל (אופציונלי). אם ריק — יוצג שם הפרזול.',
+    )
+    description = models.CharField(max_length=255, blank=True, verbose_name='תיאור')
 
     class Meta:
-        db_table = 'production_customizermacrofile'
-        ordering = ['file_name']
-        verbose_name = 'קובץ התאמה אישית'
-        verbose_name_plural = 'קבצי התאמות אישיות'
+        ordering = ['file_name', 'id']
+        verbose_name = 'מאקרו פרזול / קסטומייזר'
+        verbose_name_plural = 'מאקרו פרזול וקסטומייזרים'
 
     def __str__(self):
         label = self.file_name or self.customizer.name
@@ -142,7 +148,7 @@ class CustomizerMacroFile(MachineParamsMixin):
         def _walk_config(cfg: dict, path: str = '') -> None:
             _check_name_placeholders(cfg.get('name'))
 
-            # Проверка value_params: "par1" или ["par1", "par2"]
+            # Validate value_params: "par1" or ["par1", "par2"]
             v_params = cfg.get('value_params')
             if v_params is not None:
                 if isinstance(v_params, str):
@@ -153,7 +159,7 @@ class CustomizerMacroFile(MachineParamsMixin):
                     for p in v_params:
                         _get_allowed_keys(p)
 
-            # Проверка param_map: {"par1": {"200": "1", ...}}
+            # Validate param_map: {"par1": {"200": "1", ...}}
             p_map = cfg.get('param_map')
             if p_map is not None:
                 if not isinstance(p_map, dict):
@@ -178,7 +184,7 @@ class CustomizerMacroFile(MachineParamsMixin):
                                     f'ערך היעד לא יכול להיות ריק או להכיל רווחים.'
                                 )
 
-            # Проверка lock_suffix_by_param: {"par2": {"HANDLE_ONLY": "_0X"}}
+            # Validate lock_suffix_by_param: {"par1": {"none": {"suffix": "_xx", "label": "..."}}}
             s_map = cfg.get('lock_suffix_by_param')
             if s_map is not None:
                 if not isinstance(s_map, dict):
@@ -196,8 +202,24 @@ class CustomizerMacroFile(MachineParamsMixin):
                                     f'לא קיימת ברשימת האפשרויות של הקסטומייזר.'
                                 )
 
-            # Рекурсивный обход секций станков и by_family
-            reserved = {'value_params', 'param_map', 'lock_suffix_by_param', 'lock_suffix'}
+            # Validate lock_suffix_by_handle: {"no_rosette": {"suffix": "_h", "order": 5, "label": "..."}}
+            h_map = cfg.get('lock_suffix_by_handle')
+            if h_map is not None:
+                if not isinstance(h_map, dict):
+                    errors.append(f'{path}lock_suffix_by_handle חייב להיות אובייקט JSON.')
+                else:
+                    for trait_key in h_map.keys():
+                        if not str(trait_key or '').strip():
+                            errors.append(f'{path}lock_suffix_by_handle: מפתח מאפיין ידית לא יכול להיות ריק.')
+
+            # Recurse into machine sections and by_family overrides
+            reserved = {
+                'value_params',
+                'param_map',
+                'lock_suffix_by_param',
+                'lock_suffix_by_handle',
+                'lock_suffix',
+            }
             for k, v in cfg.items():
                 if k not in reserved and isinstance(v, dict):
                     _walk_config(v, f'{path}{k}.')
@@ -210,9 +232,9 @@ class CustomizerMacroFile(MachineParamsMixin):
 
 
 class PerimeterRoutingFile(MachineParamsMixin):
-    file_name = models.CharField(max_length=100, unique=True, verbose_name="שם קובץ")
-    description = models.CharField(max_length=255, blank=True, verbose_name="תיאור")
-    rebate = models.BooleanField(default=False, verbose_name="פלץ")
+    file_name = models.CharField(max_length=100, unique=True, verbose_name='שם קובץ')
+    description = models.CharField(max_length=255, blank=True, verbose_name='תיאור')
+    rebate = models.BooleanField(default=False, verbose_name='פלץ')
     doors = models.ManyToManyField(
         'catalog.ProductFamily',
         blank=True,
@@ -230,46 +252,6 @@ class PerimeterRoutingFile(MachineParamsMixin):
         return f"{self.file_name} ({self.description})" if self.description else self.file_name
 
 
-class HardwareMacroFile(MachineParamsMixin):
-    file_name = models.CharField(max_length=100, unique=True, verbose_name="שם קובץ / מאקרו")
-    description = models.CharField(max_length=255, blank=True, verbose_name="תיאור")
-    hardware = models.ManyToManyField(
-        'catalog.Hardware',
-        blank=True,
-        related_name='macro_files',
-        verbose_name='פרזול',
-    )
-    machining_feature = models.ForeignKey(
-        'catalog.MachiningFeature',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        verbose_name='מאפיין עיבוד מיוחד',
-    )
-    label_name = models.CharField(
-        max_length=128,
-        blank=True,
-        default="",
-        verbose_name="שם להדפסה על מדבקה",
-        help_text="טקסט קצר למפעיל (למשל: מנעול מגנט חורים קטנים). אם ריק — יוצג שם הפרזול + מאפיין העיבוד.",
-    )
-    door_families = models.ManyToManyField(
-        'catalog.ProductFamily',
-        blank=True,
-        related_name='hardware_macro_files',
-        verbose_name='דגמי דלתות',
-    )
-
-    class Meta:
-        db_table = 'production_hardwaremacrofile'
-        ordering = ['file_name']
-        verbose_name = 'קובץ מאקרו פרזול'
-        verbose_name_plural = 'קבצי מאקרו פרזול'
-
-    def __str__(self):
-        return f"{self.file_name} ({self.description})" if self.description else self.file_name
-
-
 class FrontEngravingFile(MachineParamsMixin):
     front = models.OneToOneField(
         'catalog.Front',
@@ -277,8 +259,8 @@ class FrontEngravingFile(MachineParamsMixin):
         related_name='engraving_file',
         verbose_name='חזית / דוגמה',
     )
-    file_name = models.CharField(max_length=100, unique=True, verbose_name="שם קובץ / מאקרו")
-    description = models.CharField(max_length=255, blank=True, verbose_name="תיאור")
+    file_name = models.CharField(max_length=100, unique=True, verbose_name='שם קובץ / מאקרו')
+    description = models.CharField(max_length=255, blank=True, verbose_name='תיאור')
 
     class Meta:
         db_table = 'production_frontengravingfile'

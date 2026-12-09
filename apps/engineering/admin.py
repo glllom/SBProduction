@@ -1,4 +1,3 @@
-# admin.py from engineering
 from django import forms
 from django.contrib import admin
 from django.db import models
@@ -9,11 +8,10 @@ from unfold.admin import ModelAdmin, TabularInline
 
 from .models import (
     BOM,
-    CustomizerMacroFile,
     CustomizerProductionStation,
     CustomizerPuzzleMapping,
     FrontEngravingFile,
-    HardwareMacroFile,
+    HardwareCustomizerMacro,
     HingeStandardHeight,
     LockStandardHeight,
     PerimeterRoutingFile,
@@ -47,7 +45,7 @@ class ProductEngineeringRuleAdmin(ModelAdmin):
         models_map = (obj.rules or {}).get('models')
         if not isinstance(models_map, dict) or not models_map:
             return '-'
-        return ", ".join(str(k) for k in models_map.keys())
+        return ', '.join(str(k) for k in models_map.keys())
 
 
 @admin.register(BOM)
@@ -116,7 +114,7 @@ class BOMAdmin(ModelAdmin):
         items = list(obj.additional.all())
         if not items:
             return '-'
-        preview = ", ".join(i.name for i in items[:3])
+        preview = ', '.join(i.name for i in items[:3])
         return f"{preview} (+{len(items) - 3})" if len(items) > 3 else preview
 
     display_additional_count.short_description = 'תוספות ב-BOM'
@@ -124,8 +122,10 @@ class BOMAdmin(ModelAdmin):
 
 @admin.register(LockStandardHeight)
 class LockStandardHeightAdmin(ModelAdmin):
-    list_display = ('id', 'display_locks', 'display_families', 'base_door_height', 'base_lock_height', 'step',
-                    'alignment_tolerance')
+    list_display = (
+        'id', 'display_locks', 'display_families', 'base_door_height',
+        'base_lock_height', 'step', 'alignment_tolerance',
+    )
     list_filter = ('product_families', 'locks')
     search_fields = ('locks__name', 'locks__sku', 'product_families__name')
     filter_horizontal = ('product_families', 'locks')
@@ -139,20 +139,22 @@ class LockStandardHeightAdmin(ModelAdmin):
         return super().get_queryset(request).prefetch_related('locks', 'product_families')
 
     def display_locks(self, obj):
-        return ", ".join(l.name for l in obj.locks.all()) or '-'
+        return ', '.join(l.name for l in obj.locks.all()) or '-'
 
     display_locks.short_description = 'מנעולים'
 
     def display_families(self, obj):
-        return ", ".join(f.name for f in obj.product_families.all()) or '-'
+        return ', '.join(f.name for f in obj.product_families.all()) or '-'
 
     display_families.short_description = 'דגמים'
 
 
 @admin.register(HingeStandardHeight)
 class HingeStandardHeightAdmin(ModelAdmin):
-    list_display = ('id', 'display_hinges', 'display_families', 'min_height', 'max_height', 'hinge_count',
-                    'display_heights')
+    list_display = (
+        'id', 'display_hinges', 'display_families', 'min_height',
+        'max_height', 'hinge_count', 'display_heights',
+    )
     list_filter = ('product_families', 'hinges')
     search_fields = ('hinges__name', 'hinges__sku', 'product_families__name')
     filter_horizontal = ('product_families', 'hinges')
@@ -168,27 +170,27 @@ class HingeStandardHeightAdmin(ModelAdmin):
         return super().get_queryset(request).prefetch_related('hinges', 'product_families')
 
     def display_hinges(self, obj):
-        return ", ".join(h.name for h in obj.hinges.all()) or '-'
+        return ', '.join(h.name for h in obj.hinges.all()) or '-'
 
     display_hinges.short_description = 'צירים'
 
     def display_families(self, obj):
-        return ", ".join(f.name for f in obj.product_families.all()) or '-'
+        return ', '.join(f.name for f in obj.product_families.all()) or '-'
 
     display_families.short_description = 'דגמים'
 
     def display_heights(self, obj):
         vals = [getattr(obj, f'value{i}', None) for i in range(1, 6)]
         active_vals = [str(int(v) if float(v).is_integer() else v) for v in vals if v]
-        return " / ".join(active_vals) or '0 (ללא)'
+        return ' / '.join(active_vals) or '0 (ללא)'
 
     display_heights.short_description = 'מידות גובה'
 
 
 class ProductionStationAdminForm(forms.ModelForm):
     """
-    Форма админки станции с динамическими выпадающими списками из реестров
-    MachineRegistry и ReportRegistry (новые модули появляются без миграций).
+    Admin form for ProductionStation with dynamic choices populated from
+    MachineRegistry and ReportRegistry (no migrations needed for new modules).
     """
 
     target_machine = forms.ChoiceField(
@@ -275,7 +277,7 @@ class ProductionRouteAdmin(ModelAdmin):
 
     def display_products(self, obj):
         products = list(obj.products.all())
-        return ", ".join(p.name for p in products[:5]) + ("..." if len(products) > 5 else "")
+        return ', '.join(p.name for p in products[:5]) + ('...' if len(products) > 5 else '')
 
     display_products.short_description = 'תתי-דגמים'
 
@@ -301,7 +303,7 @@ class PuzzlePresetAdmin(ModelAdmin):
     save_as = True
     inlines = [CustomizerPuzzleMappingInline]
 
-    @admin.display(description="סטודיו ויזואלי")
+    @admin.display(description='סטודיו ויזואלי')
     def open_in_studio(self, obj):
         url = f"{reverse('production:puzzle-studio')}?preset={obj.pk}"
         return format_html('<a class="text-primary-600 font-semibold" href="{}">פתח בעורך ↗</a>', url)
@@ -327,53 +329,37 @@ class PerimeterRoutingFileAdmin(ModelAdmin):
         return super().get_queryset(request).prefetch_related('doors')
 
     def display_doors(self, obj):
-        return ", ".join(d.name for d in obj.doors.all()) or '-'
+        return ', '.join(d.name for d in obj.doors.all()) or '-'
 
     display_doors.short_description = 'דגמי דלתות'
 
 
-@admin.register(HardwareMacroFile)
-class HardwareMacroFileAdmin(ModelAdmin):
-    list_display = ('id', 'file_name', 'label_name', 'machining_feature', 'display_hardware', 'display_families')
-    list_select_related = ('machining_feature',)
-    list_filter = ('machining_feature', 'door_families', 'hardware__role')
+@admin.register(HardwareCustomizerMacro)
+class HardwareCustomizerMacroAdmin(ModelAdmin):
+    list_display = ('id', 'file_name', 'customizer', 'display_hardware', 'label_name', 'description')
+    list_select_related = ('customizer', 'customizer__hardware')
+    list_filter = ('customizer__hardware__role',)
     search_fields = (
         'file_name', 'label_name', 'description',
-        'machining_feature__name', 'machining_feature__code',
-        'hardware__name', 'hardware__sku', 'door_families__name',
+        'customizer__code', 'customizer__name',
+        'customizer__hardware__name', 'customizer__hardware__sku',
     )
-    autocomplete_fields = ('machining_feature',)
-    filter_horizontal = ('hardware', 'door_families')
-
-    save_as = True
-    fieldsets = (
-        ('מידע כללי', {'fields': ('file_name', 'label_name', 'machining_feature', 'params', 'description')}),
-        ('שיוך לפרזול ודגמים', {'fields': ('hardware', 'door_families')}),
-    )
-    formfield_overrides = JSON_FORMFIELD_OVERRIDES
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).select_related('machining_feature').prefetch_related('hardware',
-                                                                                                  'door_families')
-
-    def display_hardware(self, obj):
-        return ", ".join(h.name for h in obj.hardware.all()) or '-'
-
-    display_hardware.short_description = 'פרזול'
-
-    def display_families(self, obj):
-        return ", ".join(f.name for f in obj.door_families.all()) or '-'
-
-    display_families.short_description = 'דגמי דלתות'
-
-
-@admin.register(CustomizerMacroFile)
-class CustomizerMacroFileAdmin(ModelAdmin):
-    list_display = ('id', 'file_name', 'customizer', 'description')
-    list_select_related = ('customizer',)
-    search_fields = ('file_name', 'description', 'customizer__code', 'customizer__name')
     autocomplete_fields = ('customizer',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+    save_as = True
+    fieldsets = (
+        ('מידע כללי', {
+            'fields': ('customizer', 'file_name', 'label_name', 'description')
+        }),
+        ('הוראות CNC (JSON)', {
+            'fields': ('params',)
+        }),
+    )
+
+    @admin.display(description='פרזול משויך')
+    def display_hardware(self, obj):
+        hw = obj.customizer.hardware if obj.customizer_id else None
+        return str(hw) if hw else '-'
 
 
 @admin.register(FrontEngravingFile)

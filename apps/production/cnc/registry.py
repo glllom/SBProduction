@@ -1,38 +1,30 @@
 """
-Реестр и базовый контракт драйверов станков ЧПУ (apps.production.cnc.registry).
+CNC machine driver registry and base contract (apps.production.cnc.registry).
 
-Назначение модуля:
-    Отвязывает генерацию наклеек (DoorLabelGenerator) и экспорт файлов ЧПУ от
-    конкретных моделей станков. Все правила синтаксиса QR-кодов и генерации файлов
-    вынесены в отдельные независимые драйверы внутри пакета apps/production/cnc/.
-
-Как добавить новый станок ЧПУ (например, Biesse или Homag):
-    1. Создайте файл apps/production/cnc/biesse.py.
-    2. Унаследуйте класс от BaseMachineDriver и повесьте декоратор:
-           @register_machine("BIESSE", label="Biesse Rover")
-           class BiesseDriver(BaseMachineDriver):
-               def build_qr_payload(self, ctx: MachineContext) -> str:
-                   ...
-    3. Перезапустите сервер и выберите "Biesse Rover" у нужной станции в админке.
-    Никакие файлы ядра редактировать не нужно.
+Decouples label generation (DoorLabelGenerator) and CNC file exports from
+specific machine models. Machine-specific QR syntax and file generators live
+as independent drivers inside apps/production/cnc/.
 """
 
 from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type, Iterator
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 from django.core.exceptions import ObjectDoesNotExist
 
-_PLACEHOLDER_RE = re.compile(r'\{(par[1-5]|value)\}')
-_PAR_NAME_RE = re.compile(r'^par([1-5])$')
+from apps.production.registry_utils import autodiscover_package
 
 if TYPE_CHECKING:
     from apps.production.library import LibraryBuildScope
 
-from apps.production.registry_utils import autodiscover_package
+_PLACEHOLDER_RE = re.compile(r'\{(par[1-5]|value)\}')
+_PAR_NAME_RE = re.compile(r'^par([1-5])$')
+
+TDriver = TypeVar('TDriver', bound='BaseMachineDriver')
 
 
 @dataclass(frozen=True)
@@ -45,89 +37,61 @@ class MachineContext:
     width_mm: float
     height_mm: float
     thickness_mm: float
-    width_bottom_mm: Optional[float] = None
+    width_bottom_mm: float | None = None
 
     edge_type: str = 'STANDARD'
     rebate: bool = False
     cnc_program: str = ''
 
-    lock_height: Optional[float] = None
-    hinge_heights: List[float] = field(default_factory=list)
-    engraving_data: Dict[str, Any] = field(default_factory=dict)
+    lock_height: float | None = None
+    hinge_heights: list[float] = field(default_factory=list)
+    engraving_data: dict[str, Any] = field(default_factory=dict)
 
-    # Универсальный доступ ко всем данным заказа и справочникам без правки ядра
+    # Full access to order data and reference caches without modifying core.
     spec: Any = None  # ProductionSpec
-    draft: Dict[str, Any] = field(
-        default_factory=dict)  # все поля DoorLabel (completion_date, direction, is_paint, front_program_code...)
-    macros: Dict[str, Any] = field(default_factory=dict)  # подобранные объекты макросов: lock, hinge, front
-    state: Any = None  # ItemRuntimeState (order, group, item, product, customizers)
-    cache: Any = None  # OrderReferenceCache (0 SQL-запросов, доступ к Hardware.par1..3, CustomizerMacroFile и т.д.)
+    draft: dict[str, Any] = field(default_factory=dict)  # DoorLabel fields
+    macros: dict[str, Any] = field(
+        default_factory=dict)  # Resolved macros/hardware: lock, hinge, handle, front, perimeter
+    state: Any = None  # ItemRuntimeState
+    cache: Any = None  # OrderReferenceCache (0 SQL queries, access to Hardware.properties, HardwareCustomizerMacro, etc.)
 
 
 class BaseMachineDriver(ABC):
     """
-    Базовый интерфейс драйвера станка ЧПУ.
+    Base interface for a CNC machine driver.
 
-    Каждый станок обязан реализовать build_qr_payload() для печати наклеек BarTender
-    и при необходимости может переопределить generate_files() для выгрузки файлов
-    (XML, PGMX, MPR и др.) на сервер или в ZIP-архив.
+    Each driver must implement build_qr_payload() for BarTender labels and may
+    optionally override generate_files() and build_library().
     """
 
-    code: str = ''
-    label: str = ''
-    # Включите True в подклассе, если драйвер реализует build_library()
-    supports_library: bool = False
+    code: ClassVar[str] = ''
+    label: ClassVar[str] = ''
+    supports_library: ClassVar[bool] = False
 
     @abstractmethod
     def build_qr_payload(self, ctx: MachineContext) -> str:
-        """
-        Формирует строку QR-кода для конкретной операции (наклейки 0, 1 или 2).
-
-        Args:
-            ctx: MachineContext с габаритами в мм, программами и высотами фурнитуры.
-
-        Returns:
-            Готовая строка для записи в DoorLabel.qr_payload.
-        """
+        """Builds the QR payload string for a specific label operation (0, 1, or 2)."""
         raise NotImplementedError
 
-    def generate_files(self, order, specs: List[Any]) -> Dict[str, bytes]:
-        """
-        Опциональный генератор управляющих файлов ЧПУ для заказа.
-
-        Args:
-            order: Объект заказа (apps.orders.models.Order).
-            specs: Список ProductionSpec позиций, попавших в выгрузку.
-
-        Returns:
-            Словарь {относительный_путь_файла: содержимое_в_байтах},
-            например {'doors/door_1/hinges.xml': b'<?xml ...>'}.
-            По умолчанию пустой словарь (станок работает только по QR-кодам).
-        """
+    def generate_files(self, order: Any, specs: list[Any]) -> dict[str, bytes]:
+        """Optional CNC control file generator returning {relative_path: content_bytes}."""
+        _ = (order, specs)
         return {}
 
-    def build_library(self, scope: LibraryBuildScope) -> Iterator[Tuple[str, bytes]]:
-        """
-        Опциональный потоковый генератор библиотеки макросов / исполняемых файлов станка.
-
-        Использует yield (относительный_путь, байты), чтобы пересборка тысяч файлов
-        не требовала хранения всей библиотеки в оперативной памяти.
-
-        Пример:
-            yield "DoorModel/LockA/HingeB/Front01.pgmx", rendered_text.encode('utf-8')
-        """
+    def build_library(self, scope: LibraryBuildScope) -> Iterator[tuple[str, bytes]]:
+        """Optional streaming generator yielding (relative_path, content_bytes) for machine libraries."""
         raise NotImplementedError(
-            f"Драйвер '{self.code}' не реализует генерацию библиотеки (build_library)."
+            f"CNC driver '{self.code}' does not implement library generation (build_library)."
         )
 
-    def _get_param(self, obj, key: str, family_code: str = '', default=None):
-        """Читает параметр из obj.params через MachineParamsMixin (переопределяется в Accord)."""
+    def _get_param(self, obj: Any, key: str, family_code: str = '', default: Any = None) -> Any:
+        """Reads a parameter from obj.params via MachineParamsMixin (overridden in Accord)."""
         if not obj or not hasattr(obj, 'get_param'):
             return default
         return obj.get_param(self.code, key, family_code=family_code, default=default)
 
-    def _get_macro_name(self, obj, family_code: str = '') -> str:
-        """Возвращает имя/код макроса по ключу 'name' с откатом на obj.file_name."""
+    def _get_macro_name(self, obj: Any, family_code: str = '') -> str:
+        """Returns the macro name/code from JSON key 'name', falling back to obj.file_name."""
         if not obj:
             return ''
         val = self._get_param(obj, 'name', family_code=family_code)
@@ -135,26 +99,36 @@ class BaseMachineDriver(ABC):
             val = getattr(obj, 'file_name', '') or ''
         return str(val).strip()
 
-    def _is_macro_enabled(self, obj, family_code: str = '') -> bool:
-        """Позволяет явно отключить кастомизатор для конкретного станка через {"enabled": false}."""
+    def _is_macro_enabled(self, obj: Any, family_code: str = '') -> bool:
+        """Checks whether a macro is enabled for this machine (disabled via {'enabled': false})."""
         return self._get_param(obj, 'enabled', family_code=family_code, default=True) is not False
 
     @staticmethod
-    def _collect_customizer_entries(ctx: MachineContext) -> List[Tuple[Any, Any]]:
+    def _is_hardware_role_macro(cmf: Any, ctx: MachineContext) -> bool:
+        """Returns True if this macro drives the lock or hinge slot rather than an auxiliary machining op."""
+        lock_macro = ctx.macros.get('lock')
+        hinge_macro = ctx.macros.get('hinge')
+        if (lock_macro and cmf.id == lock_macro.id) or (hinge_macro and cmf.id == hinge_macro.id):
+            return True
+        cust = getattr(cmf, 'customizer', None)
+        hw = getattr(cust, 'hardware', None) if cust else None
+        return bool(hw and getattr(hw, 'role', None) in ('LOCK', 'HINGE'))
+
+    @staticmethod
+    def _collect_customizer_entries(ctx: MachineContext) -> list[tuple[Any, Any]]:
         """
-        Возвращает список пар (CustomizerMacroFile, GroupCustomizer | None).
-        Групповые кастомизаторы идут первыми, чтобы сохранить их par1..par5,
-        если тот же кастомизатор указан и в обязательных для модели.
+        Returns pairs of (HardwareCustomizerMacro, OrderItemsGroupCustomizer | None).
+        Group customizers come first to preserve their par1..par5 values when also required by the model.
         """
         state = ctx.state
         if not state:
             return []
 
         cached_map = getattr(ctx.cache, 'customizer_macros', None) if ctx.cache else None
-        pairs: List[Tuple[Any, Any]] = []
+        pairs: list[tuple[Any, Any]] = []
         seen_ids: set[int] = set()
 
-        def _get_cmf(cust):
+        def _get_cmf(cust: Any) -> Any:
             if isinstance(cached_map, dict):
                 return cached_map.get(cust.id)
             try:
@@ -185,8 +159,8 @@ class BaseMachineDriver(ABC):
         return pairs
 
     @staticmethod
-    def _match_dict_key(mapping: Dict[str, Any], value: str) -> Tuple[bool, Any]:
-        """Ищет ключ в словаре (сначала точное совпадение, затем без учёта регистра)."""
+    def _match_dict_key(mapping: dict[str, Any], value: str) -> tuple[bool, Any]:
+        """Finds a key in mapping using exact match first, then case-insensitive fallback."""
         if value in mapping:
             return True, mapping[value]
         target = value.strip().upper()
@@ -198,15 +172,12 @@ class BaseMachineDriver(ABC):
     def _get_dropdown_param_value(
             self,
             ctx: MachineContext,
-            cmf,
-            gc,
+            cmf: Any,
+            gc: Any,
             par_name: str,
             required: bool = True,
-    ) -> Optional[str]:
-        """
-        Читает значение par1..par5 и гарантирует, что параметр задан через закрытый
-        список опций (parN_options), а не свободный текст.
-        """
+    ) -> str | None:
+        """Reads par1..par5 and ensures the parameter uses a closed option list (parN_options)."""
         m = _PAR_NAME_RE.match(str(par_name or '').strip())
         if not m:
             if ctx.state:
@@ -251,18 +222,19 @@ class BaseMachineDriver(ABC):
     def _collect_lock_modifiers(
             self,
             ctx: MachineContext,
-            customizer_entries: List[Tuple[Any, Any]],
+            customizer_entries: list[tuple[Any, Any]],
             family_code: str = '',
-    ) -> Tuple[List[str], List[str]]:
+    ) -> tuple[list[str], list[str]]:
         """
-        Собирает в едином порядке (order) пары модификаторов замка:
-        (macro_suffixes, label_suffixes) от ручки (order=5),
-        lock_suffix_by_param (order=10) и lock_suffix (order=50).
+        Collects ordered lock modifiers (macro_suffixes, label_suffixes) from:
+          1. lock_macro.params['lock_suffix_by_handle'] matched against handle physical traits (order=5)
+          2. customizer lock_suffix_by_param (order=10)
+          3. customizer lock_suffix (order=50)
         """
-        collected: List[Tuple[int, int, str, str]] = []  # (order, seq, macro_suffix, label_suffix)
+        collected: list[tuple[int, int, str, str]] = []  # (order, seq, macro_suffix, label_suffix)
         seq = 0
 
-        def _append_modifier(raw_cfg, default_order: int, fallback_label: str = '') -> None:
+        def _append_modifier(raw_cfg: Any, default_order: int, fallback_label: str = '') -> None:
             nonlocal seq
             if isinstance(raw_cfg, dict):
                 sfx = str(raw_cfg.get('suffix') or '').strip()
@@ -273,7 +245,8 @@ class BaseMachineDriver(ABC):
                     or fallback_label
                     or ''
                 ).strip()
-                order = int(raw_cfg.get('order', default_order))
+                raw_order = raw_cfg.get('order')
+                order = int(raw_order) if raw_order is not None else default_order
             elif raw_cfg not in (None, ''):
                 sfx = str(raw_cfg).strip()
                 lbl = str(fallback_label or '').strip()
@@ -289,16 +262,24 @@ class BaseMachineDriver(ABC):
                 collected.append((order, seq, sfx, lbl))
                 seq += 1
 
-        # 1. Модификатор от особой ручки (HardwareMacroFile.params)
-        handle_macro = ctx.macros.get('handle')
-        if handle_macro and self._is_macro_enabled(handle_macro, family_code=family_code):
-            h_order = self._get_param(handle_macro, 'lock_suffix_order', family_code=family_code)
-            h_suffix = self._get_param(handle_macro, 'lock_suffix', family_code=family_code)
-            h_label = self._get_param(handle_macro, 'lock_label_suffix', family_code=family_code, default='')
-            _append_modifier(h_suffix, int(h_order) if h_order is not None else 5, fallback_label=h_label)
+        # 1. Handle physical traits matched against lock_macro.params['lock_suffix_by_handle'].
+        lock_macro = ctx.macros.get('lock')
+        handle_hw = ctx.macros.get('handle')
+        if lock_macro and handle_hw and self._is_macro_enabled(lock_macro, family_code=family_code):
+            by_handle = self._get_param(lock_macro, 'lock_suffix_by_handle', family_code=family_code)
+            if isinstance(by_handle, dict):
+                traits = handle_hw.get_traits() if hasattr(handle_hw, 'get_traits') else []
+                for trait in traits:
+                    found, matched = self._match_dict_key(by_handle, trait)
+                    if found:
+                        _append_modifier(matched, default_order=5)
 
-        # 2. Модификаторы от кастомизаторов и их параметров
-        for cmf, gc in customizer_entries:
+        # 2. Modifiers from active customizers (plus BOM lock_macro if not already in entries).
+        entries_to_scan = list(customizer_entries)
+        if lock_macro and all(cmf.id != lock_macro.id for cmf, _ in entries_to_scan):
+            entries_to_scan.insert(0, (lock_macro, None))
+
+        for cmf, gc in entries_to_scan:
             if not self._is_macro_enabled(cmf, family_code=family_code):
                 continue
 
@@ -319,13 +300,16 @@ class BaseMachineDriver(ABC):
 
             raw_suffix = self._get_param(cmf, 'lock_suffix', family_code=family_code)
             raw_label = self._get_param(cmf, 'lock_label_suffix', family_code=family_code, default='')
-            _append_modifier(raw_suffix, int(default_order) if default_order is not None else 50,
-                             fallback_label=raw_label)
+            _append_modifier(
+                raw_suffix,
+                int(default_order) if default_order is not None else 50,
+                fallback_label=raw_label,
+            )
 
         collected.sort(key=lambda item: (item[0], item[1]))
 
-        macro_suffixes: List[str] = []
-        label_suffixes: List[str] = []
+        macro_suffixes: list[str] = []
+        label_suffixes: list[str] = []
         seen_macro: set[str] = set()
         seen_label: set[str] = set()
 
@@ -342,25 +326,25 @@ class BaseMachineDriver(ABC):
     def resolve_lock_macro_name(
             self,
             ctx: MachineContext,
-            customizer_entries: List[Tuple[Any, Any]],
+            customizer_entries: list[tuple[Any, Any]],
             family_code: str = '',
     ) -> str:
-        """Собирает итоговое имя макроса замка: база + отсортированные суффиксы."""
+        """Builds the final lock macro name: base name + ordered suffixes."""
         lock_macro = ctx.macros.get('lock')
         base_name = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
         if not base_name:
             return ''
 
         macro_suffixes, _ = self._collect_lock_modifiers(ctx, customizer_entries, family_code=family_code)
-        return base_name + "".join(macro_suffixes)
+        return base_name + ''.join(macro_suffixes)
 
     def resolve_lock_label_suffixes(
             self,
             ctx: MachineContext,
-            customizer_entries: Optional[List[Tuple[Any, Any]]] = None,
+            customizer_entries: list[tuple[Any, Any]] | None = None,
             family_code: str = '',
-    ) -> List[str]:
-        """Возвращает упорядоченный список текстовых дополнений для надписи замка на наклейке."""
+    ) -> list[str]:
+        """Returns the ordered list of text additions appended to lock_name on the printed label."""
         if not ctx.macros.get('lock'):
             return []
         entries = (
@@ -374,24 +358,24 @@ class BaseMachineDriver(ABC):
     def resolve_customizer_value(
             self,
             ctx: MachineContext,
-            cmf,
-            gc,
+            cmf: Any,
+            gc: Any,
             family_code: str = '',
-    ) -> Tuple[Optional[str], bool]:
+    ) -> tuple[str | None, bool]:
         """
-        Вычисляет значение параметра кастомизатора из JSON:
-          1. param_map: {"par1": {"200": "1"}, "par2": {"100": "1"}, ...} -> склейка "1122"
-          2. value_params: "par1" или ["par1", "par2"] -> прямая подстановка ключей списка (напр. "25")
-          3. value: явное статическое значение в JSON
-        Возвращает (значение_или_None, использовался_ли_динамический_расчёт).
+        Computes a customizer value from JSON params:
+          1. param_map: {'par1': {'200': '1'}, ...} -> concatenated code (e.g. '1122')
+          2. value_params: 'par1' or ['par1', 'par2'] -> direct dropdown key substitution (e.g. '25')
+          3. value: explicit static value in JSON
+        Returns (value_or_None, is_dynamic).
         """
         cust = getattr(cmf, 'customizer', None)
         cust_label = getattr(cust, 'name', None) or getattr(cmf, 'file_name', '') or str(cmf)
 
-        # 1. Маппинг параметров -> склейка в одно значение (например, 1122)
+        # 1. Mapped parameters concatenated into one code.
         param_map = self._get_param(cmf, 'param_map', family_code=family_code)
         if isinstance(param_map, dict) and param_map:
-            chunks: List[str] = []
+            chunks: list[str] = []
             for par_name, mapping in param_map.items():
                 val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=True)
                 if val_str is None:
@@ -415,9 +399,9 @@ class BaseMachineDriver(ABC):
                         )
                     return None, True
 
-            return "".join(chunks), True
+            return ''.join(chunks), True
 
-        # 2. Прямое чтение одного или нескольких dropdown-параметров (например, tris -> 25)
+        # 2. Direct dropdown parameter values (e.g. tris -> 25).
         value_params = self._get_param(cmf, 'value_params', family_code=family_code)
         if value_params:
             params_list = [value_params] if isinstance(value_params, str) else list(value_params)
@@ -427,9 +411,9 @@ class BaseMachineDriver(ABC):
                 if val_str is None:
                     return None, True
                 chunks.append(val_str)
-            return "".join(chunks), True
+            return ''.join(chunks), True
 
-        # 3. Статическое значение из JSON (если задано явно)
+        # 3. Static JSON value.
         static_val = self._get_param(cmf, 'value', family_code=family_code)
         if static_val not in (None, ''):
             return str(static_val).strip(), False
@@ -439,15 +423,14 @@ class BaseMachineDriver(ABC):
     def resolve_customizer_macro_name(
             self,
             ctx: MachineContext,
-            cmf,
-            gc,
+            cmf: Any,
+            gc: Any,
             family_code: str = '',
     ) -> str:
         """
-        Собирает готовое имя макроса кастомизатора (для Essepigi и аналогичных станков):
-          - поддерживает плейсхолдеры {par1}..{par5} и {value} в имени;
-          - если плейсхолдеров нет, но заданы param_map / value_params -> доклеивает значение в хвост
-            (напр. 'tris' + '25' -> 'tris25').
+        Builds the final customizer macro name (for Essepigi and similar machines):
+          - supports {par1}..{par5} and {value} placeholders in the macro template;
+          - appends dynamic param_map / value_params value when no placeholders are present.
         """
         if not self._is_macro_enabled(cmf, family_code=family_code):
             return ''
@@ -458,7 +441,7 @@ class BaseMachineDriver(ABC):
 
         tokens = _PLACEHOLDER_RE.findall(template)
         if tokens:
-            replacements: Dict[str, str] = {}
+            replacements: dict[str, str] = {}
             if 'value' in tokens:
                 dyn_val, _ = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
                 if not dyn_val:
@@ -479,32 +462,27 @@ class BaseMachineDriver(ABC):
         if has_dynamic:
             if not dyn_val:
                 return ''
-            return f"{template}{dyn_val}"
+            return f'{template}{dyn_val}'
 
         return template
 
 
 class MachineRegistry:
-    """
-    Центральный реестр всех зарегистрированных драйверов ЧПУ.
+    """Central registry of all registered CNC machine drivers with auto-discovery."""
 
-    Автоматически подгружает модули пакета apps.production.cnc при первом обращении,
-    поэтому работает одинаково надёжно в runserver, management-командах и тестах.
-    """
-
-    _drivers: Dict[str, BaseMachineDriver] = {}
+    _drivers: ClassVar[dict[str, BaseMachineDriver]] = {}
 
     @classmethod
     def ensure_discovered(cls) -> None:
-        """Гарантирует, что все файлы внутри apps/production/cnc/ импортированы."""
+        """Ensures all driver modules inside apps.production.cnc are imported."""
         autodiscover_package('apps.production.cnc')
 
     @classmethod
-    def register(cls, code: str, label: str, driver_cls: Type[BaseMachineDriver]) -> Type[BaseMachineDriver]:
-        """Регистрирует класс драйвера под уникальным строковым кодом станка."""
+    def register(cls, code: str, label: str, driver_cls: type[TDriver]) -> type[TDriver]:
+        """Registers a CNC driver class under a unique normalized code."""
         normalized_code = code.strip().upper()
         if not normalized_code:
-            raise ValueError("Код драйвера станка ЧПУ не может быть пустым.")
+            raise ValueError('CNC machine driver code cannot be empty.')
 
         driver_cls.code = normalized_code
         driver_cls.label = label
@@ -512,39 +490,32 @@ class MachineRegistry:
         return driver_cls
 
     @classmethod
-    def get(cls, code: Optional[str], fallback: str = 'ACCORD_STD') -> BaseMachineDriver:
-        """
-        Возвращает экземпляр драйвера по коду станка.
-        Если код не найден (например, станок удалили из кода, но он остался в старой записи),
-        безопасно возвращает драйвер по умолчанию (ACCORD_STD).
-        """
+    def get(cls, code: str | None, fallback: str = 'ACCORD_STD') -> BaseMachineDriver:
+        """Returns the registered driver by code, falling back safely if missing."""
         cls.ensure_discovered()
         key = (code or '').strip().upper()
         if key in cls._drivers:
             return cls._drivers[key]
         if fallback in cls._drivers:
             return cls._drivers[fallback]
-        raise KeyError(f"Драйвер ЧПУ '{code}' не зарегистрирован и fallback '{fallback}' недоступен.")
+        raise KeyError(f"CNC driver '{code}' is not registered and fallback '{fallback}' is unavailable.")
 
     @classmethod
-    def get_or_none(cls, code: Optional[str]) -> Optional[BaseMachineDriver]:
-        """Возвращает драйвер по коду или None, если такой станок не зарегистрирован."""
+    def get_or_none(cls, code: str | None) -> BaseMachineDriver | None:
+        """Returns the driver by code or None if not registered."""
         cls.ensure_discovered()
         key = (code or '').strip().upper()
         return cls._drivers.get(key)
 
     @classmethod
-    def all_drivers(cls) -> List[BaseMachineDriver]:
-        """Возвращает список всех зарегистрированных драйверов (в порядке регистрации)."""
+    def all_drivers(cls) -> list[BaseMachineDriver]:
+        """Returns all registered drivers in registration order."""
         cls.ensure_discovered()
         return list(cls._drivers.values())
 
     @classmethod
-    def choices(cls, include_empty: bool = True, empty_label: str = 'ללא שיוך למכונה') -> List[Tuple[str, str]]:
-        """
-        Формирует список (code, label) для выпадающих списков в формах админки.
-        Позволяет подключать новые станки без создания Django-миграций.
-        """
+    def choices(cls, include_empty: bool = True, empty_label: str = 'ללא שיוך למכונה') -> list[tuple[str, str]]:
+        """Returns (code, label) tuples for admin dropdowns without requiring migrations."""
         cls.ensure_discovered()
         items = [(drv.code, drv.label) for drv in cls._drivers.values()]
         if include_empty:
@@ -552,28 +523,21 @@ class MachineRegistry:
         return items
 
     @classmethod
-    def library_drivers(cls) -> List[BaseMachineDriver]:
-        """Возвращает только драйверы, поддерживающие генерацию библиотеки макросов."""
+    def library_drivers(cls) -> list[BaseMachineDriver]:
+        """Returns only drivers that support macro library generation."""
         cls.ensure_discovered()
-        return [drv for drv in cls._drivers.values() if getattr(drv, 'supports_library', False)]
+        return [drv for drv in cls._drivers.values() if drv.supports_library]
 
     @classmethod
-    def library_choices(cls) -> List[Tuple[str, str]]:
-        """Список (code, label) для выбора станка в конструкторе библиотек."""
+    def library_choices(cls) -> list[tuple[str, str]]:
+        """Returns (code, label) tuples for the CNC library builder UI."""
         return [(drv.code, drv.label) for drv in cls.library_drivers()]
 
 
-def register_machine(code: str, label: str):
-    """
-    Декоратор регистрации драйвера станка ЧПУ.
+def register_machine(code: str, label: str) -> Callable[[type[TDriver]], type[TDriver]]:
+    """Decorator registering a BaseMachineDriver subclass in MachineRegistry."""
 
-    Пример:
-        @register_machine("ESSEPIGI", label="Essepigi")
-        class EssepigiDriver(BaseMachineDriver):
-            ...
-    """
-
-    def _decorator(driver_cls: Type[BaseMachineDriver]) -> Type[BaseMachineDriver]:
+    def _decorator(driver_cls: type[TDriver]) -> type[TDriver]:
         return MachineRegistry.register(code=code, label=label, driver_cls=driver_cls)
 
     return _decorator

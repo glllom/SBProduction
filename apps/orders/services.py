@@ -1,3 +1,4 @@
+from apps.engineering.models import ProductEngineeringRule
 from apps.orders.models import OrderItem
 
 
@@ -13,6 +14,27 @@ def recalculate_item_marks(order) -> None:
 
     if items_to_update:
         OrderItem.objects.bulk_update(items_to_update, ['mark'])
+
+
+def _get_default_wall_for_product(product) -> float | None:
+    product_family = getattr(product, 'product_family', None)
+    if not product_family:
+        return None
+
+    rule_obj = ProductEngineeringRule.objects.filter(product_family=product_family).first()
+    if not rule_obj or not isinstance(rule_obj.rules, dict):
+        return None
+
+    series_name = getattr(getattr(product, 'series', None), 'name', None)
+    resolved = ProductEngineeringRule.resolve_rules_dict(rule_obj.rules, series_name=series_name)
+    raw_wall = resolved.get('default_wall')
+    if raw_wall in (None, ''):
+        return None
+
+    try:
+        return float(str(raw_wall).strip())
+    except (ValueError, TypeError):
+        return None
 
 
 def sync_group_items(group) -> None:
@@ -39,21 +61,14 @@ def sync_group_items(group) -> None:
         product_family = getattr(group.product, 'product_family', None)
         has_door = product_family.has_door if product_family else True
         has_frame = product_family.has_frame if product_family else True
-
-        wall_default = None
-        raw_wall = getattr(product_family, 'default_value_for_frame', None)
-        if raw_wall is not None and str(raw_wall).strip() != '':
-            try:
-                wall_default = float(str(raw_wall).strip())
-            except (ValueError, TypeError):
-                wall_default = None
+        wall_default = _get_default_wall_for_product(group.product) if has_frame else None
 
         items_to_create = []
         for i in range(1, (group.quantity - current_count) + 1):
             item_kwargs = {
                 'group': group,
                 'mark': str(max_mark + i),
-                'wall': wall_default if has_frame else None,
+                'wall': wall_default,
             }
             if not has_door:
                 item_kwargs['direction'] = None
