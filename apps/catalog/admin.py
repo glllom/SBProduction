@@ -59,7 +59,7 @@ class ProductFamilyAdmin(ModelAdmin):
         ('מידע כללי', {
             'fields': (
                 'product_type', 'name', 'code', 'description',
-                'active', 'allowed_direction', 'supports_split_installation', 'has_handle',
+                'active', 'allowed_direction', 'supports_split_installation',
             )
         }),
         ('מבנה', {

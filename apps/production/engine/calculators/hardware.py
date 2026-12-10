@@ -20,7 +20,6 @@ MODE_KEYWORDS = (
     (('NONE', 'WITHOUT_LOCK', 'ללא'), 'NONE'),
 )
 
-CANCEL_HANDLE_TAGS = {'NO_HANDLE', 'WITHOUT_HANDLE', 'INTEGRAL_HANDLE'}
 LOCK_ALIGNMENT_ERROR = "לא ניתן לקבוע גובה מנעול אוטומטית עבור חלק מהדלתות — נא להגדיר ידנית"
 
 
@@ -117,51 +116,33 @@ def _select_lock(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
     for gc in state.find_customizers({'LOCK'}):
         c = gc.customizer
-        c_code = (c.code or '').upper()
-        c_name = (c.name or '').strip()
+        if c.hardware and c.hardware.role == Hardware.HardwareRole.CYLINDER:
+            continue
 
-        has_param_defs = any(
-            getattr(c, f'par{i}_label') or getattr(c, f'par{i}_options')
-            for i in range(1, 6)
-        )
-        is_remove_lock = (
-                not c.hardware
-                and (
-                        any(k in c_code for k in ('NO_LOCK', 'WITHOUT_LOCK', 'NONE'))
-                        or 'ללא מנעול' in c_name
-                        or (not has_param_defs and not c.bom_overrides)
-                )
-        )
-        if is_remove_lock:
-            spec.lock_id = None
-            spec.lock_name = 'ללא מנעול'
-            state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
-            return
+        # Clear existing lock first; replace only if customizer specifies hardware
+        spec.lock_id = None
+        spec.lock_name = 'ללא מנעול'
+        state.override_lock_height = None
+        state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
 
         if c.hardware:
             spec.lock_id = c.hardware.id
             spec.lock_name = (c.hardware.common_name or '').strip() or c.hardware.name
             state.set_bom_hardware_slot('lock', 'מנעול', c.hardware, cache)
 
-        for i in range(1, 6):
-            label = (getattr(c, f'par{i}_label') or '').lower()
-            val = getattr(gc, f'par{i}') or getattr(c, f'par{i}_value')
-            if ('גובה' in label or 'height' in label) and val not in (None, ''):
-                try:
-                    num = float(val)
-                    if num != 0:
-                        state.override_lock_height = num
-                        break
-                except (ValueError, TypeError):
-                    pass
+            for i in range(1, 6):
+                label = (getattr(c, f'par{i}_label') or '').lower()
+                val = getattr(gc, f'par{i}') or getattr(c, f'par{i}_value')
+                if ('גובה' in label or 'height' in label) and val not in (None, ''):
+                    try:
+                        num = float(val)
+                        if num != 0:
+                            state.override_lock_height = num
+                            break
+                    except (ValueError, TypeError):
+                        pass
 
-    current_name = (spec.lock_name or '').strip()
-    if (
-            not spec.lock_id
-            or current_name in ('', 'N/A', 'ללא מנעול', 'ללא', 'NO_LOCK', 'NONE')
-            or 'ללא' in current_name
-    ):
-        spec.lock_id = None
+    if not spec.lock_id:
         spec.lock_name = 'ללא מנעול'
         state.set_bom_hardware_slot('lock', 'מנעול', None, cache)
 
@@ -211,9 +192,9 @@ def _select_lock_option(state: ItemRuntimeState, cache: OrderReferenceCache) -> 
 
 def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
-    has_handle = getattr(state.group, 'has_handle', True)
-    if not spec.lock_id or state.find_customizers(CANCEL_HANDLE_TAGS):
-        has_handle = False
+    lock_hw = cache.hardware_by_id.get(spec.lock_id) if spec.lock_id else None
+    raw_has_handle = lock_hw.get_prop('has_handle') if lock_hw else None
+    has_handle = bool(lock_hw) and (True if raw_has_handle is None else bool(raw_has_handle))
 
     spec.has_handle = has_handle
     if not has_handle or not state.order.handle_id:
@@ -222,8 +203,20 @@ def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
         state.set_bom_hardware_slot('handle', 'ידיות', None, cache)
         return
 
+    lock_mode = str(
+        (lock_hw.get_prop('lock_mode') if lock_hw else '')
+        or state.lock_mode
+        or ''
+    ).strip().upper()
+
     base_handle = cache.hardware_by_id.get(state.order.handle_id, state.order.handle)
-    eff_handle = cache.find_hardware_variant(base_handle, 'HANDLE', state.lock_mode, match_color=True)
+    eff_handle = cache.find_hardware_variant(base_handle, 'HANDLE', lock_mode, match_color=True)
+    if not eff_handle:
+        spec.handle_name = 'ללא ידית'
+        state.handle_hardware_id = None
+        state.set_bom_hardware_slot('handle', 'ידיות', None, cache)
+        return
+
     spec.handle_name = eff_handle.name
     state.handle_hardware_id = eff_handle.id
     state.set_bom_hardware_slot('handle', 'ידיות', eff_handle, cache)
@@ -231,44 +224,35 @@ def _select_handle(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 
 def _select_hinges(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     spec = state.spec
-    for gc in state.find_customizers({'HINGE', 'NO_HINGES', 'WITHOUT_HINGES'}):
+    for gc in state.find_customizers({'HINGES'}):
         c = gc.customizer
-        tag_val = (c.tag or '').upper()
-        c_code = (c.code or '').upper()
 
-        if any(k in tag_val or k in c_code for k in ('NO_HINGES', 'WITHOUT_HINGES', 'NONE')):
-            spec.hinge_name = 'ללא צירים'
-            state.hinge_hardware_id = None
-            state.set_bom_hardware_slot('hinge', 'צירים', None, cache)
-            return
+        # Clear existing hinges first; replace only if customizer specifies hardware
+        spec.hinge_name = 'ללא צירים'
+        spec.hinge_heights = []
+        state.hinge_hardware_id = None
+        state.override_hinge_heights = None
+        state.set_bom_hardware_slot('hinge', 'צירים', None, cache)
 
         if c.hardware:
             spec.hinge_name = (c.hardware.common_name or '').strip() or c.hardware.name
             state.hinge_hardware_id = c.hardware.id
             state.set_bom_hardware_slot('hinge', 'צירים', c.hardware, cache)
 
-        custom_heights = []
-        for i in range(1, 6):
-            val = getattr(gc, f'par{i}') or getattr(c, f'par{i}_value')
-            if val:
-                try:
-                    num = float(val)
-                    if num > 0:
-                        custom_heights.append(num)
-                except (ValueError, TypeError):
-                    pass
-        if custom_heights:
-            state.override_hinge_heights = custom_heights
+            custom_heights = []
+            for i in range(1, 6):
+                val = getattr(gc, f'par{i}') or getattr(c, f'par{i}_value')
+                if val not in (None, ''):
+                    try:
+                        num = float(val)
+                        if num > 0:
+                            custom_heights.append(num)
+                    except (ValueError, TypeError):
+                        pass
+            if custom_heights:
+                state.override_hinge_heights = custom_heights
 
-    current_name = (spec.hinge_name or '').strip()
-    if (
-            not state.hinge_hardware_id
-            and (
-            not current_name
-            or current_name in ('N/A', 'ללא צירים', 'ללא', 'NO_HINGE', 'NONE')
-            or 'ללא' in current_name
-    )
-    ):
+    if not state.hinge_hardware_id:
         spec.hinge_name = 'ללא צירים'
         spec.hinge_heights = []
         state.set_bom_hardware_slot('hinge', 'צירים', None, cache)
@@ -517,6 +501,7 @@ def _apply_hardware_substitutes(state: ItemRuntimeState, cache: OrderReferenceCa
             spec.lock_id = sub_lock.id
             spec.lock_name = (sub_lock.common_name or '').strip() or sub_lock.name
             state.set_bom_hardware_slot('lock', 'מנעול', sub_lock, cache)
+            _select_handle(state, cache)
 
     # 2. Cylinder
     if state.cylinder_hardware_id:

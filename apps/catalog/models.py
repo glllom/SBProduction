@@ -162,7 +162,6 @@ class ProductFamily(models.Model):
     description = models.TextField('תיאור', blank=True)
     active = models.BooleanField('פעיל', default=True)
     supports_split_installation = models.BooleanField('ניתן להתקין בשני שלבים', default=False)
-    has_handle = models.BooleanField('ידית', default=True)
     has_door = models.BooleanField('יש דלת', default=True)
     has_frame = models.BooleanField('יש משקוף', default=True)
 

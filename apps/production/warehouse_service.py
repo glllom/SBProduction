@@ -455,7 +455,7 @@ class WarehousePackingSlipService:
                         eff_hinge_hw = hw_cache.get(b_it.item_id) or Hardware.objects.filter(pk=b_it.item_id).first()
 
             # 1. Ручки (из эффективного BOM пайплайна — с учётом подмены WC <-> CYLINDER)
-            has_handle = sp.has_handle if sp is not None else getattr(group, 'has_handle', True)
+            has_handle = sp.has_handle if sp is not None else True
             if has_door and has_handle:
                 target_handle = eff_handle_hw if sp is not None else order.handle
                 if target_handle:
