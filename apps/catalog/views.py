@@ -1,7 +1,7 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
 from django.views.generic import ListView
-from rest_framework import viewsets, permissions
+from rest_framework import permissions, serializers, viewsets
 
 from .models import ProductFamily, Series, ProductModel, Customizer, Front, Material
 from .serializers import (
@@ -33,9 +33,26 @@ class FrontViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.order_by('name')
 
 
+def _frame_display_label(material: Material) -> str:
+    """Returns 'common_name color' label for a frame Material."""
+    base = (getattr(material, 'common_name', None) or '').strip() or material.name
+    color = getattr(material, 'color', None)
+    color_str = str(color).strip() if color else ''
+    if color_str and color_str.lower() not in base.lower():
+        return f'{base} {color_str}'
+    return base
+
+
+class FrameColorSerializer(MaterialSerializer):
+    name = serializers.SerializerMethodField()
+
+    def get_name(self, obj: Material) -> str:
+        return _frame_display_label(obj)
+
+
 class FrameColorViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Material.objects.all()
-    serializer_class = MaterialSerializer
+    serializer_class = FrameColorSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
@@ -43,28 +60,44 @@ class FrameColorViewSet(viewsets.ReadOnlyModelViewSet):
         series_id = self.request.query_params.get('series')
         family_id = self.request.query_params.get('family')
 
+        qs = Material.objects.none()
         if product_id:
-            try:
-                product = ProductModel.objects.get(id=product_id)
-                return product.available_frames
-            except ProductModel.DoesNotExist:
-                return Material.objects.none()
+            product = ProductModel.objects.filter(id=product_id).first()
+            if product:
+                qs = product.available_frames
+        elif series_id and family_id:
+            products = list(ProductModel.objects.filter(series_id=series_id, product_family_id=family_id)[:2])
+            if len(products) == 1:
+                qs = products[0].available_frames
+            else:
+                series = Series.objects.filter(id=series_id).first()
+                if series:
+                    qs = series.available_frames
+        elif series_id:
+            series = Series.objects.filter(id=series_id).first()
+            if series:
+                qs = series.available_frames
 
-        if series_id and family_id:
-            try:
-                product = ProductModel.objects.get(series_id=series_id, product_family_id=family_id)
-                return product.available_frames
-            except (ProductModel.DoesNotExist, ProductModel.MultipleObjectsReturned):
-                pass
+        selected_raw = self.request.query_params.get('selected')
+        try:
+            selected_id = int(str(selected_raw)) if selected_raw else None
+        except (ValueError, TypeError):
+            selected_id = None
 
-        if series_id:
-            try:
-                series = Series.objects.get(id=series_id)
-                return series.available_frames
-            except Series.DoesNotExist:
-                return Material.objects.none()
+        has_color_fk = any(f.name == 'color' and f.is_relation for f in Material._meta.fields)
+        source_qs = qs.select_related('color') if has_color_fk else qs
 
-        return Material.objects.none()
+        chosen_by_key: dict[tuple[str, str], int] = {}
+        for mat in source_qs.order_by('common_name', 'name', 'id'):
+            base = ((getattr(mat, 'common_name', None) or '').strip() or mat.name).lower()
+            color = getattr(mat, 'color', None)
+            color_key = str(color).strip().lower() if color else ''
+            key = (base, color_key)
+            if key not in chosen_by_key or (selected_id is not None and mat.id == selected_id):
+                chosen_by_key[key] = mat.id
+
+        result_qs = qs.filter(id__in=chosen_by_key.values()).order_by('common_name', 'name', 'id')
+        return result_qs.select_related('color') if has_color_fk else result_qs
 
 
 class ProductFamilyViewSet(viewsets.ReadOnlyModelViewSet):

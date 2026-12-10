@@ -2,9 +2,61 @@ from datetime import date
 from typing import Dict
 
 from django import forms
+from django.db.models import QuerySet
 
 from apps.catalog.models import Front, ProductType, ProductFamily, Series, ProductModel, Material
 from .models import Order, OrderItemsGroup, OrderItemsGroupCustomizer, OrderItem, OrderStatus
+
+
+def handle_display_label(hw) -> str:
+    """Returns common_name for a handle (falls back to name)."""
+    return (getattr(hw, 'common_name', None) or '').strip() or hw.name
+
+
+def frame_display_label(material: Material) -> str:
+    """Returns 'common_name color' label for a frame Material."""
+    base = (getattr(material, 'common_name', None) or '').strip() or material.name
+    color = getattr(material, 'color', None)
+    color_str = str(color).strip() if color else ''
+    if color_str and color_str.lower() not in base.lower():
+        return f'{base} {color_str}'
+    return base
+
+
+def deduplicate_handles_queryset(
+        qs: QuerySet,
+        selected_id: int | None = None,
+) -> QuerySet:
+    """Keeps one representative handle per common_name (preferring selected_id)."""
+    chosen_by_key: dict[str, int] = {}
+    for hw in qs.order_by('common_name', 'name', 'id'):
+        key = handle_display_label(hw).lower()
+        if key not in chosen_by_key or (selected_id is not None and hw.id == selected_id):
+            chosen_by_key[key] = hw.id
+    return qs.filter(id__in=chosen_by_key.values()).order_by('common_name', 'name', 'id')
+
+
+def deduplicate_frames_queryset(
+        qs: QuerySet[Material],
+        selected_id: int | None = None,
+) -> QuerySet[Material]:
+    """Keeps one representative frame Material per (common_name, color) (preferring selected_id)."""
+    has_color_fk = any(
+        f.name == 'color' and f.is_relation for f in Material._meta.fields
+    )
+    source_qs = qs.select_related('color') if has_color_fk else qs
+
+    chosen_by_key: dict[tuple[str, str], int] = {}
+    for mat in source_qs.order_by('common_name', 'name', 'id'):
+        base = ((getattr(mat, 'common_name', None) or '').strip() or mat.name).lower()
+        color = getattr(mat, 'color', None)
+        color_key = str(color).strip().lower() if color else ''
+        key = (base, color_key)
+        if key not in chosen_by_key or (selected_id is not None and mat.id == selected_id):
+            chosen_by_key[key] = mat.id
+
+    result_qs = qs.filter(id__in=chosen_by_key.values()).order_by('common_name', 'name', 'id')
+    return result_qs.select_related('color') if has_color_fk else result_qs
 
 
 class TooltipSelect(forms.Select):
@@ -296,6 +348,24 @@ class OrderForm(TooltipFormMixin, forms.ModelForm):
         else:
             self.fields['front'].queryset = Front.objects.none()
 
+        # Deduplicate handles by common_name while preserving currently selected ID
+        handle_field = self.fields.get('handle')
+        if isinstance(handle_field, forms.ModelChoiceField) and handle_field.queryset is not None:
+            raw_handle = self.data.get('handle') if self.data else None
+            try:
+                selected_handle_id = (
+                    int(str(raw_handle))
+                    if raw_handle
+                    else (self.instance.handle_id if self.instance.pk else None)
+                )
+            except (ValueError, TypeError):
+                selected_handle_id = self.instance.handle_id if self.instance.pk else None
+
+            handle_field.queryset = deduplicate_handles_queryset(
+                handle_field.queryset,
+                selected_id=selected_handle_id,
+            )
+            handle_field.label_from_instance = handle_display_label
         self.apply_tooltips()
 
     def clean(self):
@@ -443,23 +513,36 @@ class OrderItemsGroupForm(TooltipFormMixin, forms.ModelForm):
         if not product and self.instance.pk and self.instance.product:
             product = self.instance.product
 
-        # Populate basic_color_frames queryset without extra .exists() queries
+        # Populate and deduplicate basic_color_frames by (common_name, color)
         basic_color_field = self.fields.get('basic_color_frames')
         if isinstance(basic_color_field, forms.ModelChoiceField):
             if product:
-                basic_color_field.queryset = product.available_frames
+                frames_qs = product.available_frames
             elif series_id:
                 series = Series.objects.filter(id=series_id).first()
-                basic_color_field.queryset = series.available_frames if series else Material.objects.none()
+                frames_qs = series.available_frames if series else Material.objects.none()
             else:
-                basic_color_field.queryset = Material.objects.none()
+                frames_qs = Material.objects.none()
 
             if self.instance.pk and self.instance.basic_color_frames_id:
                 extra_qs = Material.objects.filter(id=self.instance.basic_color_frames_id)
-                if basic_color_field.queryset is not None:
-                    basic_color_field.queryset = (basic_color_field.queryset | extra_qs).distinct()
-                else:
-                    basic_color_field.queryset = extra_qs
+                frames_qs = (frames_qs | extra_qs).distinct()
+
+            raw_frame = self.data.get('basic_color_frames') if self.data else None
+            try:
+                selected_frame_id = (
+                    int(str(raw_frame))
+                    if raw_frame
+                    else (self.instance.basic_color_frames_id if self.instance.pk else None)
+                )
+            except (ValueError, TypeError):
+                selected_frame_id = self.instance.basic_color_frames_id if self.instance.pk else None
+
+            basic_color_field.queryset = deduplicate_frames_queryset(
+                frames_qs,
+                selected_id=selected_frame_id,
+            )
+            basic_color_field.label_from_instance = frame_display_label
 
         # Handle product_family queryset filtering if product_type is in data
         product_family_field = self.fields.get('product_family')

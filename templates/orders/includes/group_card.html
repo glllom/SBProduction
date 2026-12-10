@@ -410,7 +410,14 @@
                                 <h6 class="fw-bold text-primary mb-3">צביעת משקוף</h6>
                                 <div class="mb-2" data-bs-toggle="tooltip" title="צבע משקוף בסיסי (חומר)">
                                     <span class="text-muted small">צבע בסיס:</span>
-                                    <span class="fw-bold text-success">{{ group.basic_color_frames.name|default:"סטנדרט" }}</span>
+                                    <span class="fw-bold text-success">
+                                        {% if group.basic_color_frames %}
+                                            {{ group.basic_color_frames.common_name|default:group.basic_color_frames.name }}
+                                            {% if group.basic_color_frames.color %}{{ group.basic_color_frames.color }}{% endif %}
+                                        {% else %}
+                                            סטנדרט
+                                        {% endif %}
+                                    </span>
                                 </div>
                                 <div class="mb-2" data-bs-toggle="tooltip" title="אופציית צביעת המשקוף">
                                     <span class="text-muted small">אופציית צביעה:</span>

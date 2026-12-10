@@ -483,10 +483,15 @@ $(document).ready(function () {
             return;
         }
 
-        const url = '/catalog/api/frame-colors/?series=' + seriesId + '&family=' + familyId;
         const currentVal = $basicColorFramesSelect.val();
         const initialVal = $basicColorFramesSelect.attr('data-initial-value');
         const isNew = $modalEl.length > 0 && $modalEl.data('mode') === 'add';
+        const selectedId = currentVal || (!isNew ? initialVal : '');
+
+        let url = '/catalog/api/frame-colors/?series=' + seriesId + '&family=' + familyId;
+        if (selectedId) {
+            url += '&selected=' + encodeURIComponent(selectedId);
+        }
 
         fetch(url)
             .then(function (response) {
@@ -1792,7 +1797,7 @@ $(document).ready(function () {
             window.bootstrap.Modal.getOrCreateInstance(reportsModalEl).hide();
         }
     });
-    
+
     // --- Выполнение печати наклеек через BarTender API ---
     let pendingPartialPrintCtx = null;
 
