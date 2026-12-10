@@ -333,7 +333,6 @@ class OrderItemsGroup(models.Model):
         help_text="מעביר את מדבקה 2 (פרזול) למצב עבודה של פרט מיוחד (Accord פרויקט ידני)",
     )
 
-    has_handle = models.BooleanField('כולל ידית', default=True, editable=False)
     comments = models.TextField(blank=True, null=True, verbose_name="הערות")
 
     class Meta:
@@ -457,11 +456,6 @@ class OrderItemsGroup(models.Model):
                     .first()
                 )
                 product_changed = (old_product_id != self.product_id)
-
-            if product_changed:
-                fam = getattr(self.product, 'product_family', None)
-                if fam is not None:
-                    self.has_handle = fam.has_handle
 
         with transaction.atomic():
             # Сценарий 2: добавление/активация NEW split-группы на PHASE1_READY откатывает заказ в PHASE1_PRODUCTION
@@ -913,7 +907,7 @@ class OrderWarehouseItem(models.Model):
     quantity = models.DecimalField(max_digits=8, decimal_places=1, default=1, verbose_name='כמות')
     comment = models.CharField(max_length=255, blank=True, default='', verbose_name='הערה לפריט')
     sort_order = models.PositiveIntegerField(default=0, verbose_name='סדר מיון')
-    
+
     class Meta:
         db_table = 'order_warehouse_items'
         ordering = ['category', 'sort_order', 'id']

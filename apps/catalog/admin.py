@@ -1,4 +1,8 @@
-# admin.py from catalog
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, ClassVar
+
 from django import forms
 from django.contrib import admin
 from django.db import models
@@ -11,7 +15,6 @@ from .models import (
     Customizer,
     Front,
     Hardware,
-    MachiningFeature,
     Material,
     ProductFamily,
     ProductModel,
@@ -19,7 +22,7 @@ from .models import (
     Series,
 )
 
-JSON_FORMFIELD_OVERRIDES = {
+JSON_FORMFIELD_OVERRIDES: Mapping[type[models.Field[Any, Any]], Mapping[str, Any]] = {
     models.JSONField: {'widget': JSONEditorWidget},
 }
 
@@ -29,7 +32,7 @@ class ProductTypeAdmin(ModelAdmin):
     list_display = ('id', 'name', 'code', 'active')
     list_filter = ('active',)
     search_fields = ('name', 'code', 'description')
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': ('name', 'code', 'description', 'active')
         }),
@@ -51,16 +54,16 @@ class ProductFamilyAdmin(ModelAdmin):
     list_select_related = ('product_type',)
     list_filter = ('product_type', 'active', 'supports_split_installation', 'allowed_direction')
     search_fields = ('name', 'code', 'description', 'product_type__code')
-    inlines = [FamilyEngineeringRuleInline]
-    fieldsets = (
+    inlines = (FamilyEngineeringRuleInline,)
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': (
                 'product_type', 'name', 'code', 'description',
-                'active', 'allowed_direction', 'supports_split_installation', 'has_handle',
+                'active', 'allowed_direction', 'supports_split_installation',
             )
         }),
         ('מבנה', {
-            'fields': ('has_door', 'has_frame', 'default_value_for_frame')
+            'fields': ('has_door', 'has_frame')
         }),
     )
     save_as = True
@@ -78,7 +81,7 @@ class SeriesAdmin(ModelAdmin):
     list_display = ('id', 'name', 'code', 'active')
     list_filter = ('active',)
     search_fields = ('name', 'code', 'description')
-    inlines = [FrontInline]
+    inlines = (FrontInline,)
 
 
 @admin.register(Front)
@@ -87,7 +90,7 @@ class FrontAdmin(ModelAdmin):
     list_select_related = ('series',)
     list_filter = ('series', 'finish_type', 'active')
     search_fields = ('name', 'code', 'description', 'series__code')
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': ('series', 'name', 'code', 'description', 'active')
         }),
@@ -107,63 +110,52 @@ class FrameColorAdmin(ModelAdmin):
 
 @admin.register(Material)
 class MaterialAdmin(ModelAdmin):
-    list_display = ('id', 'name', 'common_name', 'sku', 'material_type', 'color', 'thickness', 'price_per_unit')
+    list_display = ('id', 'name', 'common_name', 'sku', 'material_type', 'color', 'thickness', 'unit_of_measure')
     list_select_related = ('color',)
     list_filter = ('material_type', 'color')
     search_fields = ('name', 'common_name', 'sku')
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': ('name', 'common_name', 'sku', 'material_type', 'color')
         }),
         ('מידות', {
             'fields': ('thickness', 'length', 'width')
         }),
-        ('מחיר והחלפות', {
-            'fields': ('price_per_unit', 'unit_of_measure', 'substitutes')
+        ('יחידת מידה ומאפיינים', {
+            'fields': ('unit_of_measure', 'properties')
         }),
     )
-
-
-@admin.register(MachiningFeature)
-class MachiningFeatureAdmin(ModelAdmin):
-    list_display = ('id', 'name', 'code', 'affects_role')
-    list_filter = ('affects_role',)
-    search_fields = ('name', 'code')
 
 
 @admin.register(Hardware)
 class HardwareAdmin(ModelAdmin):
     list_display = (
-        'id', 'name', 'sku', 'role', 'machining_feature', 'common_name',
-        'par1_value', 'rule_tag', 'color', 'price', 'active',
+        'id', 'name', 'sku', 'role', 'common_name',
+        'rule_tag', 'color', 'active',
     )
-    list_select_related = ('color', 'machining_feature')
+    list_select_related = ('color',)
     list_editable = ('active',)
-    list_filter = ('role', 'machining_feature', 'rule_tag', 'active', 'color')
-    search_fields = ('name', 'sku', 'common_name', 'par1_value', 'description')
-    autocomplete_fields = ('machining_feature', 'color')
+    list_filter = ('role', 'rule_tag', 'active', 'color')
+    search_fields = ('name', 'sku', 'common_name', 'description')
+    autocomplete_fields = ('color',)
     filter_horizontal = ('product_types', 'product_families', 'product_models', 'components')
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': (
                 ('name', 'sku'),
                 ('role', 'common_name'),
-                ('machining_feature', 'color'),
-                ('price', 'is_warehouse_item', 'active'),
+                'color',
+                ('is_warehouse_item', 'active'),
                 'description',
             )
         }),
-        ('חוקי חישוב ופרמטרים (מחסן והתאמות)', {
-            'description': 'par1 משמש למידה בס"מ (גיליוטינה) או סוג נעילה (WC / CYLINDER / KEY) לקישור זוגות.',
+        ('חוקי חישוב ומאפיינים (מחסן והתאמות)', {
             'fields': (
                 'rule_tag',
-                'substitutes',
-                ('par1_label', 'par1_value', 'par1_desc'),
-                ('par2_label', 'par2_value', 'par2_desc'),
-                ('par3_label', 'par3_value', 'par3_desc'),
+                'properties',
             )
         }),
         ('תאימות למוצרים', {
@@ -192,7 +184,7 @@ class BOMInline(StackedInline):
         'filling_preset', 'panel_frame_preset', 'base_preset', 'covering_preset',
     )
     filter_horizontal = ('additional',)
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('חומרים עיקריים', {
             'fields': (
                 ('covering', 'covering_consumption'),
@@ -229,7 +221,7 @@ class ProductAdmin(ModelAdmin):
     autocomplete_fields = ('parent_model',)
     filter_horizontal = ('required_customizers',)
     save_as = True
-    fieldsets = (
+    fieldsets: ClassVar[Any] = (
         ('מידע כללי', {
             'fields': ('code', 'name', 'description', 'active')
         }),
@@ -240,13 +232,13 @@ class ProductAdmin(ModelAdmin):
             'fields': ('required_customizers',)
         }),
     )
-    inlines = [BOMInline]
+    inlines = (BOMInline,)
 
 
 class CustomizerAdminForm(forms.ModelForm):
     """
-    Форма админки кастомизатора с динамическим выпадающим списком плагинов
-    из CustomizerPluginRegistry (новые плагины появляются без создания миграций).
+    Admin form for Customizer with a dynamic plugin dropdown populated from
+    CustomizerPluginRegistry (new plugins appear without migrations).
     """
 
     plugin_code = forms.ChoiceField(
@@ -280,33 +272,44 @@ class CustomizerAdmin(ModelAdmin):
     list_select_related = ('hardware', 'outward_replacement')
     list_filter = ('active', 'hidden_in_sales', 'plugin_code', 'tag')
     search_fields = ('code', 'name', 'tag', 'plugin_code', 'description')
-    # В CustomizerAdmin:
     autocomplete_fields = ('hardware', 'outward_replacement')
     filter_horizontal = ('product_types', 'product_families', 'product_models')
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
-    fieldsets = (
-                    ('מידע כללי', {
-                        'fields': (
-                            'code', 'name', 'description',
-                            'active', 'hidden_in_sales',
-                            ('tag', 'plugin_code'),
-                            'outward_replacement',
-                        )
-                    }),
-                    ('שיוך לקטלוג (ריק = גלובלי)', {
-                        'classes': ('collapse',),
-                        'fields': ('product_types', 'product_families', 'product_models')
-                    }),
-                    ('פרזול ו-BOM', {
-                        'fields': ('hardware', 'bom_overrides')
-                    }),
-                ) + tuple(
-        (f'פרמטר {i}', {
-            'classes': ('collapse',),
+    fieldsets: ClassVar[Any] = (
+        ('מידע כללי', {
             'fields': (
-                f'par{i}_label', f'par{i}_required', f'par{i}_value',
-                f'par{i}_hint', f'par{i}_options',
-            ),
-        }) for i in range(1, 6)
+                'code', 'name', 'description',
+                'active', 'hidden_in_sales',
+                ('tag', 'plugin_code'),
+                'outward_replacement',
+            )
+        }),
+        ('שיוך לקטלוג (ריק = גלובלי)', {
+            'classes': ('collapse',),
+            'fields': ('product_types', 'product_families', 'product_models')
+        }),
+        ('פרזול ו-BOM', {
+            'fields': ('hardware', 'bom_overrides')
+        }),
+        ('פרמטר 1', {
+            'classes': ('collapse',),
+            'fields': ('par1_label', 'par1_required', 'par1_value', 'par1_hint', 'par1_options'),
+        }),
+        ('פרמטר 2', {
+            'classes': ('collapse',),
+            'fields': ('par2_label', 'par2_required', 'par2_value', 'par2_hint', 'par2_options'),
+        }),
+        ('פרמטר 3', {
+            'classes': ('collapse',),
+            'fields': ('par3_label', 'par3_required', 'par3_value', 'par3_hint', 'par3_options'),
+        }),
+        ('פרמטר 4', {
+            'classes': ('collapse',),
+            'fields': ('par4_label', 'par4_required', 'par4_value', 'par4_hint', 'par4_options'),
+        }),
+        ('פרמטר 5', {
+            'classes': ('collapse',),
+            'fields': ('par5_label', 'par5_required', 'par5_value', 'par5_hint', 'par5_options'),
+        }),
     )

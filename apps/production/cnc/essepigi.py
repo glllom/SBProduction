@@ -1,29 +1,31 @@
 """
-Драйвер станка ЧПУ Essepigi (apps.production.cnc.essepigi).
-Формат QR-кода: позиционный список параметров, разделённый запятой (по умолчанию "0").
+Essepigi CNC machine driver (apps.production.cnc.essepigi).
+QR payload format: 33 positional comma-separated fields (default '0').
 """
 
 from __future__ import annotations
+
+from typing import Any, ClassVar
 
 from apps.production.models import DoorLabel
 from .registry import BaseMachineDriver, MachineContext, register_machine
 
 
-def _fmt(val, default: str = "0") -> str:
-    """Форматирует число без лишних нулей после точки или возвращает default."""
-    if val is None or val == "":
+def _fmt(val: Any, default: str = '0') -> str:
+    """Formats a number without trailing zeros or returns default."""
+    if val is None or val == '':
         return default
     if isinstance(val, bool):
-        return "1" if val else "0"
+        return '1' if val else '0'
     if isinstance(val, (int, float)):
-        return f"{val:g}"
+        return f'{val:g}'
     return str(val).strip() or default
 
 
 def _cm_to_mm_str(val: float | None) -> str:
-    """Переводит координату из см в мм для Essepigi (если нет значения — '0')."""
+    """Converts a coordinate from cm to mm for Essepigi (returns '0' if missing)."""
     if val is None:
-        return "0"
+        return '0'
     return _fmt(round(float(val) * 10.0, 2))
 
 
@@ -33,16 +35,16 @@ def _resolve_coord_mm(
         rebate_offset_mm: float = 0.0,
 ) -> str:
     """
-    Вычисляет координату X (замок / петля) в мм для Essepigi:
-      - None или 0 -> '0' (без дополнительных вычислений)
-      - > 0        -> val_cm * 10 - rebate_offset_mm
-      - < 0        -> panel_h_mm + val_cm * 10
+    Computes an X coordinate (lock / hinge) in mm for Essepigi:
+      - None or 0 -> '0'
+      - > 0       -> val_cm * 10 - rebate_offset_mm
+      - < 0       -> panel_h_mm + val_cm * 10
     """
     if val_cm is None:
-        return "0"
+        return '0'
     val = float(val_cm)
     if val == 0:
-        return "0"
+        return '0'
     val_mm = round(val * 10.0, 2)
     if val_mm < 0:
         return _fmt(round(panel_h_mm + val_mm, 2))
@@ -51,31 +53,28 @@ def _resolve_coord_mm(
 
 @register_machine('ESSEPIGI', label='Essepigi')
 class EssepigiDriver(BaseMachineDriver):
-    """Драйвер формирования командных QR-строк для обрабатывающего центра Essepigi."""
+    """Driver generating positional CSV QR payloads for Essepigi machining centers."""
 
-    SLOT_FIELD_OFFSET = 22  # slot 1 -> fields[23], ..., slot 10 -> fields[32]
-    FREE_MACHINING_SLOTS = (2, 3, 4, 5, 6)  # автозаполнение
-    VALID_CUSTOMIZER_SLOTS = range(2, 11)  # допустимые слоты из JSON (2..10)
+    SLOT_FIELD_OFFSET: ClassVar[int] = 22  # slot 1 -> fields[23], ..., slot 10 -> fields[32]
+    FREE_MACHINING_SLOTS: ClassVar[tuple[int, ...]] = (2, 3, 4, 5, 6)
+    VALID_CUSTOMIZER_SLOTS: ClassVar[range] = range(2, 11)
 
     def build_qr_payload(self, ctx: MachineContext) -> str:
-        size = 33
-        fields = ["0"] * size
+        fields = ['0'] * 33
 
-        # Field 0 - Customer (embedded word)
+        # Fields 0..2: static customer token, order number, door mark.
         fields[0] = 'customer'
-        # Field 1 - Order
         fields[1] = str(ctx.order_number)
-        # Field 2 - Door number
         fields[2] = str(ctx.item_mark)
 
-        # Field 3 - Order completion date
+        # Field 3: completion date.
         completion_date = ctx.draft.get('completion_date')
         if hasattr(completion_date, 'strftime'):
             fields[3] = completion_date.strftime('%d/%m/%y')
         elif completion_date:
             fields[3] = str(completion_date)
 
-        # Габариты панели (мм) и параметры канта (см -> мм)
+        # Panel dimensions (mm) and edge allowances (cm -> mm).
         base_h = float(ctx.height_mm or 0)
         base_w = float(ctx.width_mm or 0)
         has_rebate = bool(
@@ -109,14 +108,13 @@ class EssepigiDriver(BaseMachineDriver):
 
         match ctx.label_type:
             case DoorLabel.LabelType.PRE_ROUGHING:
-                # Наклейка 0 (скрытый кант): черновая обгонка до оклейки скрытого канта и облицовки
+                # Label 0 (hidden wood edge): pre-roughing before applying hidden edge and covering.
                 final_h = round(base_h - edge_h_mm, 2)
                 final_w = round(base_w - edge_w_mm, 2)
                 raw_h = round(final_h + 10.0, 2)
                 raw_w = round(final_w + 10.0, 2)
             case DoorLabel.LabelType.ROUGHING:
-                # Наклейка 1: для нескрытого канта вычитаем толщину (для PVC = 0 -> без изменений);
-                # для скрытого канта размер уже полный (кант приклеен после наклейки 0)
+                # Label 1: subtract non-hidden edge thickness; hidden edge is already applied after label 0.
                 deduct_h = 0.0 if is_hidden_edge else edge_h_mm
                 deduct_w = 0.0 if is_hidden_edge else edge_w_mm
                 final_h = round(base_h - rebate_h_mm - deduct_h, 2)
@@ -124,13 +122,13 @@ class EssepigiDriver(BaseMachineDriver):
                 raw_h = round(base_h - deduct_h + 10.0, 2)
                 raw_w = round(base_w - deduct_w + 10.0, 2)
             case _:
-                # Наклейка 2 (FINISHING): финальный размер дверной панели
+                # Label 2 (FINISHING): final panel size.
                 final_h = round(base_h - rebate_h_mm, 2)
                 final_w = round(base_w - rebate_w_mm, 2)
                 raw_h = final_h
                 raw_w = final_w
 
-        # Field 4..9 - Raw & Final dimensions
+        # Fields 4..9: raw and final dimensions.
         fields[4] = _fmt(raw_h)
         fields[5] = _fmt(raw_w)
         fields[6] = _fmt(ctx.thickness_mm)
@@ -138,34 +136,30 @@ class EssepigiDriver(BaseMachineDriver):
         fields[8] = _fmt(final_w)
         fields[9] = _fmt(ctx.thickness_mm)
 
-        # Field 10 - Working type / Rebate
-        if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
-            fields[10] = "0"
-        else:
-            fields[10] = "1" if has_rebate else "2"
+        is_roughing = ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING)
 
-            # Field 11 - Direction
-            if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
-                fields[11] = "0"
+        # Fields 10..11: working type (rebate) and opening direction.
+        if not is_roughing:
+            fields[10] = '1' if has_rebate else '2'
+
+            item = getattr(ctx.state, 'item', None) if ctx.state else None
+            base_dir = str(
+                getattr(ctx.spec, 'direction_code', '')
+                or getattr(ctx.spec, 'direction', '')
+                or getattr(item, 'direction', '')
+                or ''
+            ).strip().upper()
+            if base_dir:
+                is_left = base_dir in ('L', 'LEFT', 'שמאל')
+                if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
+                    is_left = not is_left
             else:
-                item = getattr(ctx.state, 'item', None) if ctx.state else None
-                base_dir = str(
-                    getattr(ctx.spec, 'direction_code', '')
-                    or getattr(ctx.spec, 'direction', '')
-                    or getattr(item, 'direction', '')
-                    or ''
-                ).strip().upper()
-                if base_dir:
-                    is_left = base_dir in ('L', 'LEFT', 'שמאל')
-                    if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
-                        is_left = not is_left
-                else:
-                    draft_dir = str(ctx.draft.get('direction') or '').strip().upper()
-                    is_left = draft_dir in ('L', 'LEFT', 'שמאל')
-                fields[11] = "0" if is_left else "1"
-                
-        # Field 12 - embedded "999"
-        fields[12] = "999"
+                draft_dir = str(ctx.draft.get('direction') or '').strip().upper()
+                is_left = draft_dir in ('L', 'LEFT', 'שמאל')
+            fields[11] = '0' if is_left else '1'
+
+        # Field 12: constant delimiter.
+        fields[12] = '999'
 
         customizer_entries = (
             self._collect_customizer_entries(ctx)
@@ -173,23 +167,23 @@ class EssepigiDriver(BaseMachineDriver):
             else []
         )
 
-        # Lock & Hinges (only for label_type == 2)
+        # Fields 13..22: lock and hinges (finishing label only).
         if ctx.label_type == DoorLabel.LabelType.FINISHING:
             lock_macro = ctx.macros.get('lock')
             hinge_macro = ctx.macros.get('hinge')
 
-            # Field 13 - lock's macro (+ суффиксы от ручки, параметров и кастомизаторов)
+            # Field 13: lock macro (+ ordered suffixes from handle traits, params, and customizers).
             lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
             fields[13] = _fmt(lock_code)
 
-            # Field 14 - lock's height (X coordinate, mm)
+            # Field 14: lock height (X coordinate, mm).
             fields[14] = _resolve_coord_mm(ctx.lock_height, final_h)
 
-            # Field 15 - distance from side (Z coordinate, cm -> mm)
+            # Field 15: lock Z coordinate (cm -> mm).
             lock_z = lock_macro.get_param(self.code, 'z', family_code=family_code) if lock_macro else None
             fields[15] = _cm_to_mm_str(lock_z)
 
-            # Field 16 - hinge's macro (+ суффикс при покраске из params["paint_suffix"])
+            # Field 16: hinge macro (+ paint_suffix when door is painted).
             hinge_code = hinge_macro.get_macro_name(self.code, family_code=family_code) if hinge_macro else ''
             if hinge_code and is_paint:
                 paint_suffix = hinge_macro.get_param(self.code, 'paint_suffix', family_code=family_code)
@@ -197,20 +191,20 @@ class EssepigiDriver(BaseMachineDriver):
                     hinge_code += str(paint_suffix).strip()
             fields[16] = _fmt(hinge_code)
 
-            # Fields 17..21 - hinge_1..hinge_5 heights (X coordinates, mm)
+            # Fields 17..21: hinge 1..5 heights (X coordinates, mm).
             hinge_rebate_mm = 10.0 if has_rebate else 0.0
             for idx, h_cm in enumerate((ctx.hinge_heights or [])[:5]):
                 fields[17 + idx] = _resolve_coord_mm(h_cm, final_h, rebate_offset_mm=hinge_rebate_mm)
 
-            # Field 22 - distance from side (Z coordinate, cm -> mm)
+            # Field 22: hinge Z coordinate (cm -> mm).
             hinge_z = hinge_macro.get_param(self.code, 'z', family_code=family_code) if hinge_macro else None
             fields[22] = _cm_to_mm_str(hinge_z)
 
-        # Fields 23..32 (Machining 1..10)
-        if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING):
+        # Fields 23..32: Machining 1..10.
+        if is_roughing:
             fields[23] = _fmt(ctx.cnc_program)
         else:
-            # Field 23 (Machining 1) — макрос фасада (FrontEngravingFile)
+            # Field 23 (Machining 1): front engraving macro.
             front_obj = ctx.macros.get('front')
             if hasattr(front_obj, 'get_macro_name'):
                 front_macro = front_obj.get_macro_name(self.code, family_code=family_code)
@@ -218,24 +212,27 @@ class EssepigiDriver(BaseMachineDriver):
                 front_macro = front_obj or ctx.draft.get('front_program_code') or ''
             fields[23] = _fmt(front_macro)
 
-            # Fields 24..32 (Machining 2..10) — слоты из params["ESSEPIGI"]["slot"] или свободные 2–6
+            # Fields 24..32 (Machining 2..10): auxiliary customizer macros.
             self._fill_machining_slots(fields, ctx, customizer_entries, family_code)
 
-        return ",".join(fields)
+        return ','.join(fields)
 
     def _fill_machining_slots(
             self,
             fields: list[str],
             ctx: MachineContext,
-            customizer_entries: list,
+            customizer_entries: list[tuple[Any, Any]],
             family_code: str,
     ) -> None:
-        """Раскладывает макросы добавок по слотам из JSON (2..10) и свободному пулу (2..6)."""
+        """Assigns auxiliary customizer macros to explicit slots (2..10) or free slots (2..6)."""
         assigned_names: set[str] = set()
         unassigned_macros: list[str] = []
 
-        # Проход 1: макросы с явно заданным слотом (станок -> корень JSON)
+        # Pass 1: macros with an explicit slot in JSON.
         for cmf, gc in customizer_entries:
+            if self._is_hardware_role_macro(cmf, ctx):
+                continue
+
             fname = self.resolve_customizer_macro_name(ctx, cmf, gc, family_code=family_code)
             if not fname or fname in assigned_names:
                 continue
@@ -258,7 +255,7 @@ class EssepigiDriver(BaseMachineDriver):
                 continue
 
             field_idx = self.SLOT_FIELD_OFFSET + slot
-            if fields[field_idx] != "0":
+            if fields[field_idx] != '0':
                 if ctx.state:
                     ctx.state.add_error(
                         f"Essepigi: התנגשות בסלוט Machining {slot} "
@@ -269,7 +266,7 @@ class EssepigiDriver(BaseMachineDriver):
             fields[field_idx] = _fmt(fname)
             assigned_names.add(fname)
 
-        # Проход 2: макросы без указанного слота -> первый свободный из 2..6
+        # Pass 2: macros without an explicit slot -> first free slot in 2..6.
         for fname in unassigned_macros:
             if fname in assigned_names:
                 continue
@@ -277,7 +274,7 @@ class EssepigiDriver(BaseMachineDriver):
             placed = False
             for slot in self.FREE_MACHINING_SLOTS:
                 field_idx = self.SLOT_FIELD_OFFSET + slot
-                if fields[field_idx] == "0":
+                if fields[field_idx] == '0':
                     fields[field_idx] = _fmt(fname)
                     assigned_names.add(fname)
                     placed = True

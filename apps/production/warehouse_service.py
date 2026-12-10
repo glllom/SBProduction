@@ -190,16 +190,15 @@ class WarehousePackingSlipService:
         effective_specs = cls._get_effective_specs_by_item_id(order, rich_items)
         color_variants_map = cls._get_color_variants_map()
 
-        # Размерная сетка по common_name для стратегий MATCH_LEAF_WIDTH / MATCH_LEAF_HEIGHT (из par1_value)
+        # Размерная сетка по common_name для стратегий MATCH_LEAF_WIDTH / MATCH_LEAF_HEIGHT (из properties['length_cm'])
         sized_qs = (
             Hardware.objects.filter(active=True)
             .exclude(common_name='')
-            .exclude(par1_value='')
             .select_related('color')
         )
         sized_variants_map = defaultdict(list)
         for h in sized_qs:
-            num_val = h.get_numeric_par(1)
+            num_val = h.get_numeric_prop('length_cm')
             if num_val is not None:
                 sized_variants_map[h.common_name.strip()].append((num_val, h))
 
@@ -271,7 +270,7 @@ class WarehousePackingSlipService:
 
             # 0. Виртуальные комплекты (сам комплект в накладную не попадает, выдаются только его components)
             if rule == Hardware.RuleTag.BUNDLE:
-                mult = hw.get_numeric_par(1) or 1.0
+                mult = hw.get_numeric_prop('qty') or 1.0
                 for comp in hw.components.filter(active=True):
                     process_hardware(
                         comp, category, qty * mult, group, item, panel_dims,
@@ -308,8 +307,7 @@ class WarehousePackingSlipService:
                         return
 
             c_name = (hw.common_name or '').strip()
-            num_par1 = hw.get_numeric_par(1)
-            mode_key = '' if num_par1 is not None else (hw.par1_value or '').strip().upper()
+            mode_key = str(hw.get_prop('lock_mode') or '').strip().upper()
 
             # 2. Подбор по ширине или высоте полотна через par1_value
             if rule in (Hardware.RuleTag.MATCH_LEAF_WIDTH, Hardware.RuleTag.MATCH_LEAF_HEIGHT) and item is not None:
@@ -457,7 +455,7 @@ class WarehousePackingSlipService:
                         eff_hinge_hw = hw_cache.get(b_it.item_id) or Hardware.objects.filter(pk=b_it.item_id).first()
 
             # 1. Ручки (из эффективного BOM пайплайна — с учётом подмены WC <-> CYLINDER)
-            has_handle = sp.has_handle if sp is not None else getattr(group, 'has_handle', True)
+            has_handle = sp.has_handle if sp is not None else True
             if has_door and has_handle:
                 target_handle = eff_handle_hw if sp is not None else order.handle
                 if target_handle:
@@ -596,10 +594,10 @@ class WarehousePackingSlipService:
         for item in slip.items.select_related('hardware__color').all():
             options = []
             if item.common_name:
-                item_len = item.hardware.get_numeric_par(1) if item.hardware else None
+                item_len = item.hardware.get_numeric_prop('length_cm') if item.hardware else None
                 item_mode = (
-                    '' if (not item.hardware or item_len is not None)
-                    else (item.hardware.par1_value or '').strip().upper()
+                    str(item.hardware.get_prop('lock_mode') or '').strip().upper()
+                    if item.hardware else ''
                 )
                 matched_variants = variants_map.get((item.common_name, item_len, item_mode), [])
                 if not matched_variants and item_len is None:
@@ -709,7 +707,7 @@ class WarehousePackingSlipService:
 
         mapping = defaultdict(list)
         for h in qs:
-            len_key = h.get_numeric_par(1)
-            mode_key = '' if len_key is not None else (h.par1_value or '').strip().upper()
+            len_key = h.get_numeric_prop('length_cm')
+            mode_key = str(h.get_prop('lock_mode') or '').strip().upper()
             mapping[(h.common_name.strip(), len_key, mode_key)].append(h)
         return mapping

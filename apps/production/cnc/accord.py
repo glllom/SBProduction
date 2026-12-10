@@ -1,66 +1,64 @@
 """
-Драйверы станка ЧПУ SCM Accord (apps.production.cnc.accord):
-  - ACCORD_STD:    библиотечный режим (путь по семейству, замку и петле)
-  - ACCORD_CUSTOM: режим ручного проекта (путь по заказу и номеру группы)
-
-Общий формат QR-кода (разделитель — пробел):
-    <путь_к_файлу.pgmx> DX<H_mm> DY<W_mm> DZ<T_mm> lock=<mm|0>
-    h1=<mm|0> h2=<mm|0> h3=<mm|0> h4=<mm|0> h5=<mm|0>
-    en=<front_code|0> p1=<val|0> p2=<val|0> p3=<val|0> p4=<val|0> p5=<val|0> p6=<val|0>
+SCM Accord CNC machine drivers (apps.production.cnc.accord):
+  - ACCORD_STD:    library mode (path by family, lock, and hinge)
+  - ACCORD_CUSTOM: manual project mode (path by order number and group index)
 """
 
 from __future__ import annotations
 
 from abc import abstractmethod
+from typing import Any, ClassVar
 
 from apps.production.models import DoorLabel
 from .registry import BaseMachineDriver, MachineContext, register_machine
 
 
-def _fmt(val, default: str = "0") -> str:
-    """Форматирует число без лишних нулей после точки или возвращает default."""
-    if val is None or val == "":
+def _fmt(val: Any, default: str = '0') -> str:
+    """Formats a number without trailing zeros or returns default."""
+    if val is None or val == '':
         return default
     if isinstance(val, bool):
-        return "1" if val else "0"
+        return '1' if val else '0'
     if isinstance(val, (int, float)):
-        return f"{val:g}"
+        return f'{val:g}'
     return str(val).strip() or default
 
 
 def _cm_to_mm_str(val: float | None) -> str:
-    """Переводит координату из см в мм (если нет значения — '0')."""
+    """Converts a coordinate from cm to mm (returns '0' if missing)."""
     if val is None:
-        return "0"
+        return '0'
     return _fmt(round(float(val) * 10.0, 2))
 
 
-def _ensure_ext(path: str, ext: str = ".pgmx") -> str:
-    """Добавляет расширение .pgmx, если его ещё нет в конце пути."""
-    return path if path.lower().endswith(ext.lower()) else f"{path}{ext}"
+def _ensure_ext(path: str, ext: str = '.pgm') -> str:
+    """Appends the file extension if not already present."""
+    return path if path.lower().endswith(ext.lower()) else f'{path}{ext}'
 
 
 class _BaseAccordDriver(BaseMachineDriver):
-    """Общая логика сборки QR-строк для всех режимов SCM Accord."""
+    """Shared QR payload builder for all SCM Accord modes."""
 
-    FILE_EXT = ".pgm"
+    FILE_EXT: ClassVar[str] = '.pgm'
 
     def _collect_customizer_kv_pairs(
             self,
             ctx: MachineContext,
-            customizer_entries: list,
+            customizer_entries: list[tuple[Any, Any]],
             family_code: str,
     ) -> list[tuple[str, str]]:
         """
-        Формирует список (key, value) для активных кастомизаторов на Accord:
-          - key берётся из ACCORD.name -> root.name -> file_name (если пусто — кастомизатор пропускается);
-          - если заданы param_map / value_params -> подставляется вычисленное значение (25, 1122);
-          - если параметров нет -> передаётся логическая '1' (напр. gu=1).
+        Builds (key, value) pairs for active auxiliary customizers on Accord:
+          - skips hardware-role macros (lock / hinge);
+          - resolves key from ACCORD.name -> root.name -> file_name;
+          - uses param_map / value_params when defined, otherwise defaults to '1'.
         """
         pairs: list[tuple[str, str]] = []
         seen_keys: set[str] = set()
 
         for cmf, gc in customizer_entries:
+            if self._is_hardware_role_macro(cmf, ctx):
+                continue
             if not self._is_macro_enabled(cmf, family_code=family_code):
                 continue
 
@@ -76,10 +74,10 @@ class _BaseAccordDriver(BaseMachineDriver):
             resolved_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
             if has_dynamic:
                 if not resolved_val:
-                    continue  # ошибка уже добавлена в ctx.state
+                    continue
                 val_str = resolved_val
             else:
-                val_str = _fmt(resolved_val, default="1") if resolved_val not in (None, '') else "1"
+                val_str = _fmt(resolved_val, default='1') if resolved_val not in (None, '') else '1'
 
             if any(ch.isspace() for ch in val_str):
                 if ctx.state:
@@ -103,23 +101,23 @@ class _BaseAccordDriver(BaseMachineDriver):
         family_code = self._resolve_family_code(ctx)
         customizer_entries = self._collect_customizer_entries(ctx)
 
-        # 1. Путь и имя файла (реализуется в подклассе)
+        # 1. Program path and filename.
         file_path = self._build_file_path(ctx, family_code, customizer_entries)
 
-        # 2. Габариты полотна в мм
+        # 2. Panel dimensions in mm.
         dimensions = [
-            f"DX{_fmt(ctx.height_mm)}",
-            f"DY{_fmt(ctx.width_mm)}",
-            f"DZ{_fmt(ctx.thickness_mm)}",
+            f'DX{_fmt(ctx.height_mm)}',
+            f'DY{_fmt(ctx.width_mm)}',
+            f'DZ{_fmt(ctx.thickness_mm)}',
         ]
         if (
                 ctx.width_bottom_mm is not None
                 and ctx.width_bottom_mm > 0
                 and round(float(ctx.width_bottom_mm), 2) != round(float(ctx.width_mm or 0), 2)
         ):
-            dimensions.append(f"bDY={_fmt(ctx.width_bottom_mm)}")
+            dimensions.append(f'bDY={_fmt(ctx.width_bottom_mm)}')
 
-        # 3. Параметры замка, петель, гравировки и кастомизаторов
+        # 3. Lock, hinges, engraving, and auxiliary customizers.
         is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING
         if is_finishing:
             lock_val = self._resolve_lock_height_mm(ctx)
@@ -127,39 +125,35 @@ class _BaseAccordDriver(BaseMachineDriver):
             en_val = self._resolve_engraving_param(ctx, family_code)
             custom_kv = self._collect_customizer_kv_pairs(ctx, customizer_entries, family_code)
         else:
-            lock_val = "0"
-            hinge_vals = ["0"] * 5
-            en_val = "0"
+            lock_val = '0'
+            hinge_vals = ['0'] * 5
+            en_val = '0'
             custom_kv = []
 
-        parts = [file_path, *dimensions, f"lock={lock_val}"]
-        parts.extend(f"h{i + 1}={val}" for i, val in enumerate(hinge_vals))
+        parts = [file_path, *dimensions, f'lock={lock_val}']
+        parts.extend(f'h{i + 1}={val}' for i, val in enumerate(hinge_vals))
 
         if is_finishing:
-            if en_val and en_val != "0":
-                parts.append(f"en={en_val}")
+            if en_val and en_val != '0':
+                parts.append(f'en={en_val}')
             for key, val in custom_kv:
-                parts.append(f"{key}={val}")
+                parts.append(f'{key}={val}')
 
-        return " ".join(parts)
+        return ' '.join(parts)
 
     @abstractmethod
     def _build_file_path(
             self,
             ctx: MachineContext,
             family_code: str,
-            customizer_entries: list,
+            customizer_entries: list[tuple[Any, Any]],
     ) -> str:
-        """Возвращает путь и имя .pgmx файла для конкретного режима Accord."""
+        """Returns the target .pgm file path for the specific Accord mode."""
         raise NotImplementedError
 
-    # ------------------------------------------------------------------
-    # Общие помощники чтения параметров из JSON (с фолбэком ACCORD_CUSTOM -> ACCORD_STD)
-    # ------------------------------------------------------------------
-
     @staticmethod
-    def _get_from_machine_section(obj, machine_code: str, key: str, family_code: str = ''):
-        """Читает ключ строго внутри секции конкретного станка в obj.params (без отката в корень)."""
+    def _get_from_machine_section(obj: Any, machine_code: str, key: str, family_code: str = '') -> Any:
+        """Reads a key strictly inside a specific machine section in obj.params (no root fallback)."""
         data = getattr(obj, 'params', None)
         if not isinstance(data, dict):
             return None
@@ -190,14 +184,14 @@ class _BaseAccordDriver(BaseMachineDriver):
 
         return None
 
-    def _get_param(self, obj, key: str, family_code: str = '', default=None):
+    def _get_param(self, obj: Any, key: str, family_code: str = '', default: Any = None) -> Any:
         """
-        Ищет параметр в obj.params:
-          1. Секция текущего станка (self.code)
-          2. Для ACCORD_CUSTOM — фолбэк в секцию ACCORD_STD (чтобы не дублировать JSON)
-          3. Корень JSON -> default
+        Resolves a parameter from obj.params:
+          1. Current machine section (self.code)
+          2. For ACCORD_CUSTOM: fallback to ACCORD_STD section
+          3. Root JSON -> default
         """
-        if not obj:
+        if not obj or not hasattr(obj, 'get_param'):
             return default
 
         if self.code != 'ACCORD_STD':
@@ -208,19 +202,6 @@ class _BaseAccordDriver(BaseMachineDriver):
 
         return obj.get_param(self.code, key, family_code=family_code, default=default)
 
-    def _get_macro_name(self, obj, family_code: str = '') -> str:
-        """Возвращает имя/код макроса по ключу 'name' с откатом на obj.file_name."""
-        if not obj:
-            return ''
-        val = self._get_param(obj, 'name', family_code=family_code)
-        if val is None or val == '':
-            val = getattr(obj, 'file_name', '') or ''
-        return str(val).strip()
-
-    # ------------------------------------------------------------------
-    # Общие помощники по двери, направлению, створкам и параметрам
-    # ------------------------------------------------------------------
-
     @staticmethod
     def _resolve_family_code(ctx: MachineContext) -> str:
         code = str(ctx.draft.get('product_family_code') or '').strip()
@@ -228,11 +209,11 @@ class _BaseAccordDriver(BaseMachineDriver):
             product = getattr(ctx.state, 'product', None)
             family = getattr(product, 'product_family', None) if product else None
             code = str(getattr(family, 'code', '') or '').strip()
-        return code or "0"
+        return code or '0'
 
     @staticmethod
     def _resolve_leaf_suffix(ctx: MachineContext) -> str:
-        """Возвращает суффикс створки для двустворчатой двери ('_dbl1' / '_dbl2' / '')."""
+        """Returns leaf suffix for double doors ('_dbl1' / '_dbl2' / '')."""
         if ctx.leaf_role == DoorLabel.LeafRole.ACTIVE:
             return '_dbl1'
         if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
@@ -240,7 +221,7 @@ class _BaseAccordDriver(BaseMachineDriver):
         return ''
 
     def _resolve_direction(self, ctx: MachineContext) -> str:
-        """Возвращает 'L' или 'R'; для пассивной створки инвертирует сторону."""
+        """Returns 'L' or 'R'; inverts direction for the passive leaf."""
         item = getattr(ctx.state, 'item', None) if ctx.state else None
         base_candidates = (
             getattr(ctx.spec, 'direction_code', ''),
@@ -279,12 +260,12 @@ class _BaseAccordDriver(BaseMachineDriver):
             direction = 'R' if direction == 'L' else 'L'
 
         return direction
-    
+
     @staticmethod
     def _resolve_lock_height_mm(ctx: MachineContext) -> str:
         has_lock = ctx.spec is None or bool(getattr(ctx.spec, 'lock_id', None))
         if not has_lock or ctx.lock_height is None:
-            return "0"
+            return '0'
 
         lock_mm = round(float(ctx.lock_height) * 10.0, 2)
         if lock_mm < 0 and ctx.height_mm:
@@ -295,7 +276,7 @@ class _BaseAccordDriver(BaseMachineDriver):
     def _resolve_hinge_heights_mm(ctx: MachineContext) -> list[str]:
         hinges = [_cm_to_mm_str(h) for h in list(ctx.hinge_heights or [])[:5]]
         while len(hinges) < 5:
-            hinges.append("0")
+            hinges.append('0')
         return hinges
 
     def _resolve_engraving_param(self, ctx: MachineContext, family_code: str) -> str:
@@ -309,63 +290,64 @@ class _BaseAccordDriver(BaseMachineDriver):
 
 @register_machine('ACCORD_STD', label='Accord (ספרייה)')
 class AccordStandardDriver(_BaseAccordDriver):
-    """Библиотечный режим SCM Accord."""
+    """SCM Accord library mode."""
 
-    ROOT_DIR = "\\"
-    NO_MACRO_FALLBACK = "0"
+    ROOT_DIR: ClassVar[str] = '\\'
+    NO_MACRO_FALLBACK: ClassVar[str] = '0'
 
     def _build_file_path(
             self,
             ctx: MachineContext,
             family_code: str,
-            customizer_entries: list,
+            customizer_entries: list[tuple[Any, Any]],
     ) -> str:
-        root = self.ROOT_DIR.rstrip("\\")
+        root = self.ROOT_DIR.rstrip('\\')
 
-        # Для обгонок (0/1), если задан файл периметральной обработки
+        # Perimeter routing for pre-roughing / roughing labels (0 / 1).
         if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING) and ctx.cnc_program:
             prog = _ensure_ext(ctx.cnc_program.strip(), self.FILE_EXT)
-            return f"{root}\\{prog}"
+            return f'{root}\\{prog}'
 
-        # Макрос замка (+ суффиксы от ручки, параметров и кастомизаторов в едином порядке)
+        # Lock macro (+ ordered suffixes from handle traits, params, and customizers).
         lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
         lock_dir = lock_code or self.NO_MACRO_FALLBACK
 
-        # Макрос петли
+        # Hinge macro.
         hinge_macro = ctx.macros.get('hinge')
         hinge_code = self._get_macro_name(hinge_macro, family_code=family_code) if hinge_macro else ''
         hinge_dir = hinge_code or self.NO_MACRO_FALLBACK
 
-        # Суффикс двустворчатой створки и направление
+        # Double-door leaf suffix and opening direction.
         leaf_suffix = self._resolve_leaf_suffix(ctx)
-        direction = self._resolve_direction(ctx) or "0"
+        direction = self._resolve_direction(ctx) or '0'
 
-        file_name = f"{family_code}_{lock_dir}_{hinge_dir}{leaf_suffix}_{direction}{self.FILE_EXT}"
-        return f"{root}\\{family_code}\\{lock_dir}\\{hinge_dir}\\{file_name}"
+        file_name = f'{family_code}_{lock_dir}_{hinge_dir}{leaf_suffix}_{direction}{self.FILE_EXT}'
+        return f'{root}\\{family_code}\\{lock_dir}\\{hinge_dir}\\{file_name}'
 
 
 @register_machine('ACCORD_CUSTOM', label='Accord (פרויקט ידני)')
 class AccordCustomDriver(_BaseAccordDriver):
-    """Режим ручного проекта SCM Accord (פרט מיוחד) по номеру группы."""
+    """SCM Accord manual project mode (special detail) keyed by order group index."""
 
-    PROJECTS_ROOT = r"\PROJECTS"
+    PROJECTS_ROOT: ClassVar[str] = r'\PROJECTS'
 
     def _build_file_path(
             self,
             ctx: MachineContext,
             family_code: str,
-            customizer_entries: list,
+            customizer_entries: list[tuple[Any, Any]],
     ) -> str:
-        root = self.PROJECTS_ROOT.rstrip("\\")
+        _ = (family_code, customizer_entries)
+        root = self.PROJECTS_ROOT.rstrip('\\')
         group_num = self._resolve_group_number(ctx)
         leaf_suffix = self._resolve_leaf_suffix(ctx)
         direction = self._resolve_direction(ctx)
-        dir_suffix = f"_{direction}" if direction else ""
-        return f"{root}\\{ctx.order_number}\\g{group_num}{leaf_suffix}{dir_suffix}{self.FILE_EXT}"
+        dir_suffix = f'_{direction}' if direction else ''
+        return f'{root}\\{ctx.order_number}\\g{group_num}{leaf_suffix}{dir_suffix}{self.FILE_EXT}'
 
     @staticmethod
     def _resolve_group_number(ctx: MachineContext) -> int:
-        """Возвращает 1-based порядковый номер группы в заказе (по id, как на странице заказа)."""
+        """Returns the 1-based ordinal number of the group within its order (ordered by id)."""
         state = ctx.state
         group = getattr(state, 'group', None) if state else None
         order = getattr(state, 'order', None) if state else None
