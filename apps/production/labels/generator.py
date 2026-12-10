@@ -16,7 +16,7 @@ from typing import Any
 
 from django.db import transaction
 
-from apps.engineering.models import HardwareCustomizerMacro, PerimeterRoutingFile
+from apps.engineering.models import CustomizerProductionData, PerimeterProductionData
 from apps.orders.models import Order, OrderItemsGroup
 from apps.production.cnc import MachineContext, MachineRegistry
 from apps.production.engine.cache import OrderReferenceCache
@@ -389,9 +389,9 @@ class DoorLabelGenerator:
             cache: OrderReferenceCache,
             machine: str = '',
             family_code: str = '',
-    ) -> tuple[str, bool, PerimeterRoutingFile | None]:
-        """Selects perimeter routing filename, rebate flag, and PerimeterRoutingFile object."""
-        routing_obj: PerimeterRoutingFile | None = None
+    ) -> tuple[str, bool, PerimeterProductionData | None]:
+        """Selects perimeter routing filename, rebate flag, and PerimeterProductionData object."""
+        routing_obj: PerimeterProductionData | None = None
 
         if label_type == DoorLabel.LabelType.PRE_ROUGHING:
             routing_obj = cache.perimeter_pre_roughing
@@ -483,8 +483,8 @@ class DoorLabelGenerator:
             hardware_id: int | None,
             state: ItemRuntimeState,
             cache: OrderReferenceCache,
-    ) -> HardwareCustomizerMacro | None:
-        """Resolves HardwareCustomizerMacro from active customizers first, then by hardware_id or common_name."""
+    ) -> CustomizerProductionData | None:
+        """Resolves CustomizerProductionData from active customizers first, then by hardware_id or common_name."""
         if not hardware_id:
             return None
 
@@ -517,7 +517,7 @@ class DoorLabelGenerator:
         return None
 
     @staticmethod
-    def _format_hardware_label(base_name: str, macro: HardwareCustomizerMacro | None) -> str:
+    def _format_hardware_label(base_name: str, macro: CustomizerProductionData | None) -> str:
         """Formats operator-facing lock/hinge label text."""
         if macro and macro.label_name and macro.label_name.strip():
             return macro.label_name.strip()[:128]

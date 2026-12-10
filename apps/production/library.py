@@ -139,11 +139,11 @@ class LibraryBuildScope:
         return qs
 
     def get_hardware_macros(self, role: str | None = None) -> Any:
-        """HardwareCustomizerMacro records linked to hardware items."""
-        from apps.engineering.models import HardwareCustomizerMacro
+        """CustomizerProductionData records linked to hardware items."""
+        from apps.engineering.models import CustomizerProductionData
 
         qs = (
-            HardwareCustomizerMacro.objects.select_related('customizer', 'customizer__hardware')
+            CustomizerProductionData.objects.select_related('customizer', 'customizer__hardware')
             .filter(customizer__hardware__isnull=False)
             .order_by('id')
         )
@@ -160,28 +160,28 @@ class LibraryBuildScope:
         return qs.distinct()
 
     def get_perimeter_files(self) -> Any:
-        """PerimeterRoutingFile records filtered by family_ids."""
-        from apps.engineering.models import PerimeterRoutingFile
+        """PerimeterProductionData records filtered by family_ids."""
+        from apps.engineering.models import PerimeterProductionData
 
-        qs = PerimeterRoutingFile.objects.prefetch_related('doors').order_by('id')
+        qs = PerimeterProductionData.objects.prefetch_related('doors').order_by('id')
         if self.family_ids:
             qs = qs.filter(doors__id__in=self.family_ids).distinct()
         return qs
 
     def get_front_engravings(self) -> Any:
-        """FrontEngravingFile records filtered by front_ids."""
-        from apps.engineering.models import FrontEngravingFile
+        """FrontProductionData records filtered by front_ids."""
+        from apps.engineering.models import FrontProductionData
 
-        qs = FrontEngravingFile.objects.select_related('front', 'front__series').order_by('id')
+        qs = FrontProductionData.objects.select_related('front', 'front__series').order_by('id')
         if self.front_ids:
             qs = qs.filter(front_id__in=self.front_ids)
         return qs
 
     def get_customizer_macros(self) -> Any:
-        """HardwareCustomizerMacro records filtered by customizer_ids."""
-        from apps.engineering.models import HardwareCustomizerMacro
+        """CustomizerProductionData records filtered by customizer_ids."""
+        from apps.engineering.models import CustomizerProductionData
 
-        qs = HardwareCustomizerMacro.objects.select_related('customizer', 'customizer__hardware').order_by('id')
+        qs = CustomizerProductionData.objects.select_related('customizer', 'customizer__hardware').order_by('id')
         if self.customizer_ids:
             qs = qs.filter(customizer_id__in=self.customizer_ids)
         return qs

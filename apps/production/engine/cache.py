@@ -6,11 +6,11 @@ from apps.catalog.models import Customizer, Hardware, Material, ProductModel, Se
 from apps.engineering.models import (
     BOM,
     CustomizerProductionStation,
-    FrontEngravingFile,
-    HardwareCustomizerMacro,
+    CustomizerProductionData,
     HingeStandardHeight,
     LockStandardHeight,
-    PerimeterRoutingFile,
+    PerimeterProductionData,
+    FrontProductionData,
     ProductEngineeringRule,
     ProductionRoute,
     ProductionStation,
@@ -54,12 +54,12 @@ class OrderReferenceCache:
     customizer_station_rules: Dict[int, List[CustomizerProductionStation]] = field(default_factory=dict)
 
     # CNC macros
-    perimeter_pre_roughing: Optional[PerimeterRoutingFile] = None
-    perimeter_by_family: Dict[int, PerimeterRoutingFile] = field(default_factory=dict)
-    customizer_macros: Dict[int, HardwareCustomizerMacro] = field(default_factory=dict)
-    hardware_macros_by_hw_id: Dict[int, HardwareCustomizerMacro] = field(default_factory=dict)
+    perimeter_pre_roughing: Optional[PerimeterProductionData] = None
+    perimeter_by_family: Dict[int, PerimeterProductionData] = field(default_factory=dict)
+    customizer_macros: Dict[int, CustomizerProductionData] = field(default_factory=dict)
+    hardware_macros_by_hw_id: Dict[int, CustomizerProductionData] = field(default_factory=dict)
     front_engravings: Dict[int, str] = field(default_factory=dict)
-    front_engraving_files: Dict[int, FrontEngravingFile] = field(default_factory=dict)
+    front_engraving_files: Dict[int, FrontProductionData] = field(default_factory=dict)
 
     # Puzzles
     puzzle_prototypes: Dict[str, PuzzleBlockPrototype] = field(default_factory=dict)
@@ -217,13 +217,9 @@ class OrderReferenceCache:
                     'customizer',
                     'customizer__hardware',
                     'customizer__puzzle_mapping__preset',
-                    'customizer__outward_replacement',
-                    'customizer__outward_replacement__hardware',
-                    'customizer__outward_replacement__puzzle_mapping__preset',
                 )
                 .prefetch_related(
                     'customizer__hardware__components',
-                    'customizer__outward_replacement__hardware__components',
                 )
                 .order_by('customizer__tag', 'customizer__code')
             )
@@ -231,15 +227,11 @@ class OrderReferenceCache:
             for gc in gc_qs:
                 grouped_gc[gc.group_id].append(gc)
                 customizer_ids.add(gc.customizer_id)
-                if gc.customizer.outward_replacement_id:
-                    customizer_ids.add(gc.customizer.outward_replacement_id)
             cache.customizers_by_group = dict(grouped_gc)
 
         for req_list in cache.required_customizers_by_product.values():
             for c in req_list:
                 customizer_ids.add(c.id)
-                if c.outward_replacement_id:
-                    customizer_ids.add(c.outward_replacement_id)
 
         # 5. Materials (full catalog is compact; eliminates per-door sheet/color queries)
         mats_by_cn: Dict[str, List[Material]] = defaultdict(list)
@@ -261,14 +253,14 @@ class OrderReferenceCache:
         hw_variants: Dict[Tuple[str, str, str], List[Hardware]] = defaultdict(list)
         for hw in (
                 Hardware.objects.filter(active=True)
-                .select_related('color')
-                .prefetch_related(
+                        .select_related('color')
+                        .prefetch_related(
                     'components',
                     'product_types',
                     'product_families',
                     'product_models',
                 )
-                .order_by('id')
+                        .order_by('id')
         ):
             cache.hardware_by_id[hw.id] = hw
             if hw.sku:
@@ -284,8 +276,8 @@ class OrderReferenceCache:
         if family_ids:
             for lsh in (
                     LockStandardHeight.objects.filter(product_families__id__in=family_ids)
-                    .prefetch_related('product_families', 'locks')
-                    .distinct()
+                            .prefetch_related('product_families', 'locks')
+                            .distinct()
             ):
                 f_ids = [f.id for f in lsh.product_families.all() if f.id in family_ids]
                 l_ids = [lk.id for lk in lsh.locks.all()]
@@ -296,8 +288,8 @@ class OrderReferenceCache:
             h_rules: Dict[Tuple[int, int], List[HingeStandardHeight]] = defaultdict(list)
             for hsh in (
                     HingeStandardHeight.objects.filter(product_families__id__in=family_ids)
-                    .prefetch_related('product_families', 'hinges')
-                    .distinct()
+                            .prefetch_related('product_families', 'hinges')
+                            .distinct()
             ):
                 f_ids = [f.id for f in hsh.product_families.all() if f.id in family_ids]
                 h_ids = [hg.id for hg in hsh.hinges.all()]
@@ -305,6 +297,18 @@ class OrderReferenceCache:
                     for hid in h_ids:
                         h_rules[(fid, hid)].append(hsh)
             cache.hinge_rules = dict(h_rules)
+
+        # Customizer production data (loaded for both phase1 and phase2 for report modifiers)
+        for prod_data in (
+                CustomizerProductionData.objects.select_related(
+                    'customizer',
+                    'customizer__hardware',
+                ).order_by('id')
+        ):
+            cache.customizer_macros[prod_data.customizer_id] = prod_data
+            hw_id = prod_data.customizer.hardware_id if prod_data.customizer_id else None
+            if hw_id:
+                cache.hardware_macros_by_hw_id.setdefault(hw_id, prod_data)
 
         # 8. Routing, CNC macros & Puzzles (Phase 2)
         if phase != 'phase1':
@@ -319,8 +323,8 @@ class OrderReferenceCache:
             if product_ids:
                 for route in (
                         ProductionRoute.objects.filter(active=True, products__id__in=product_ids)
-                        .prefetch_related('products', 'steps__station__alternative_station')
-                        .distinct()
+                                .prefetch_related('products', 'steps__station__alternative_station')
+                                .distinct()
                 ):
                     ordered_stations: List[ProductionStation] = []
                     seen_st = set()
@@ -336,14 +340,14 @@ class OrderReferenceCache:
                 cs_rules: Dict[int, List[CustomizerProductionStation]] = defaultdict(list)
                 for rule in (
                         CustomizerProductionStation.objects.filter(customizer_id__in=customizer_ids)
-                        .select_related('station', 'station__alternative_station')
-                        .order_by('station__order', 'id')
+                                .select_related('station', 'station__alternative_station')
+                                .order_by('station__order', 'id')
                 ):
                     cs_rules[rule.customizer_id].append(rule)
                 cache.customizer_station_rules = dict(cs_rules)
 
             # Perimeter routing files
-            all_perimeters = list(PerimeterRoutingFile.objects.prefetch_related('doors').order_by('id'))
+            all_perimeters = list(PerimeterProductionData.objects.prefetch_related('doors').order_by('id'))
             for prf in all_perimeters:
                 prf_doors = list(prf.doors.all())
                 if not prf_doors and cache.perimeter_pre_roughing is None:
@@ -356,7 +360,7 @@ class OrderReferenceCache:
 
             # Unified CNC macros (customizers + reverse lookup by hardware_id)
             for macro in (
-                    HardwareCustomizerMacro.objects.select_related(
+                    CustomizerProductionData.objects.select_related(
                         'customizer',
                         'customizer__hardware',
                     ).order_by('id')
@@ -367,7 +371,7 @@ class OrderReferenceCache:
                     cache.hardware_macros_by_hw_id.setdefault(hw_id, macro)
 
             if front_ids:
-                for fef in FrontEngravingFile.objects.filter(front_id__in=front_ids):
+                for fef in FrontProductionData.objects.filter(front_id__in=front_ids):
                     cache.front_engraving_files[fef.front_id] = fef
                     if fef.file_name and fef.file_name.strip():
                         cache.front_engravings[fef.front_id] = fef.file_name.strip()
@@ -402,4 +406,3 @@ class OrderReferenceCache:
                 if hw.color_id == base_hw.color_id:
                     return hw
         return candidates[0]
-

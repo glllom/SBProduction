@@ -549,15 +549,6 @@ class Customizer(models.Model):
         verbose_name='מוסתר במכירות (טכני)',
         help_text='אם מסומן, הקסטומייזר לא יופיע בחיפוש בהזמנה (משמש כתחליף טכני לפתיחה החוצה)',
     )
-    outward_replacement = models.ForeignKey(
-        'self',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='inward_originals',
-        verbose_name='תחליף לפתיחה החוצה (OUT)',
-        help_text='קסטומייזר שיחליף את הנוכחי אוטומטית עבור דלתות הנפתחות החוצה',
-    )
 
     # --- Catalog hierarchy link (Optional / Nullable) ---
     product_types = models.ManyToManyField(
@@ -707,8 +698,6 @@ class Customizer(models.Model):
         super().clean()
         errors = {}
 
-        if self.outward_replacement_id and self.outward_replacement_id == self.id:
-            errors['outward_replacement'] = 'קסטומייזר לא יכול להפנות לעצמו כתחליף.'
 
         skus_to_check = set()
         field_to_skus = {}

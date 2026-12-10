@@ -258,19 +258,19 @@ UNFOLD = {
                 'collapsible': True,
                 'items': [
                     {
-                        'title': 'מאקרו פרזול וקסטומייזרים',
+                        'title': 'נתוני ייצור לקסטומייזרים',
                         'icon': 'memory',
-                        'link': reverse_lazy('admin:engineering_hardwarecustomizermacro_changelist'),
+                        'link': reverse_lazy('admin:engineering_customizerproductiondata_changelist'),
                     },
                     {
-                        'title': 'חריטה לחזיתות',
+                        'title': 'נתוני ייצור לחזיתות',
                         'icon': 'draw',
-                        'link': reverse_lazy('admin:engineering_frontengravingfile_changelist'),
+                        'link': reverse_lazy('admin:engineering_frontproductiondata_changelist'),
                     },
                     {
-                        'title': 'קבצי ניקוי היקפי',
+                        'title': 'נתונים לניקוי היקפי',
                         'icon': 'crop_free',
-                        'link': reverse_lazy('admin:engineering_perimeterroutingfile_changelist'),
+                        'link': reverse_lazy('admin:engineering_perimeterproductiondata_changelist'),
                     },
                     {
                         'title': 'מחולל ספריות CNC',

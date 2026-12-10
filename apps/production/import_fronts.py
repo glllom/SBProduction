@@ -1,5 +1,5 @@
 """
-Одноразовый скрипт импорта фронтов (Front) и их CNC-макросов гравировки (FrontEngravingFile).
+Одноразовый скрипт импорта фронтов (Front) и их CNC-макросов гравировки (FrontProductionData).
 
 Запуск из корня проекта (с активированным venv):
     python import_fronts.py
@@ -10,6 +10,7 @@
 """
 
 import os
+
 import django
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "SBProduction.settings")
@@ -17,7 +18,7 @@ django.setup()
 
 from django.db import transaction
 from apps.catalog.models import Front, Series
-from apps.engineering.models import FrontEngravingFile
+from apps.engineering.models import FrontProductionData
 
 # Укажи код существующей серии (например, "AQUA") или оставь None — возьмётся первая серия из БД
 DEFAULT_SERIES_CODE = None
@@ -161,7 +162,7 @@ def run():
             front_updated += 1
 
         if macro_file:
-            _, m_created = FrontEngravingFile.objects.update_or_create(
+            _, m_created = FrontProductionData.objects.update_or_create(
                 front=front,
                 defaults={
                     "file_name": macro_file,
@@ -175,7 +176,7 @@ def run():
     print(
         f"Готово! Серия: {series} | "
         f"Front: создано {front_created}, обновлено {front_updated} | "
-        f"FrontEngravingFile: создано {macro_created}, обновлено {macro_updated}"
+        f"FrontProductionData: создано {macro_created}, обновлено {macro_updated}"
     )
 
 

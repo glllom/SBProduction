@@ -1,4 +1,8 @@
+from __future__ import annotations
+
 import re
+from collections.abc import Iterable
+from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -8,56 +12,79 @@ _PAR_NAME_RE = re.compile(r'^par([1-5])$')
 
 
 class MachineParamsMixin(models.Model):
-    """Shared machine-dependent JSON parameters mixin for all CNC macro tables."""
+    """Shared machine-dependent JSON parameters mixin for all production data tables."""
 
     params = models.JSONField(
         default=dict,
         blank=True,
         verbose_name='פרמטרים למכונות (JSON)',
-        help_text='לדוגמה: {"z": 2.0, "ESSEPIGI": {"name": "F1", "slot": 10}, "ACCORD_STD": {"name": 15}}',
+        help_text='לדוגמה: {"modifiers": {"outward": {"label": "פתיחה החוצה", "suffix": "_out"}}, "machine_parameters": {"ESSEPIGI": {"z": {"0.4": ["f04"]}}}}',
     )
 
     class Meta:
         abstract = True
 
-    def get_param(self, machine: str, key: str, family_code: str = '', default=None):
+    @staticmethod
+    def _find_section(mapping: dict[str, Any], target: str) -> dict[str, Any] | None:
+        if target in mapping and isinstance(mapping[target], dict):
+            return mapping[target]
+        target_up = target.upper()
+        for k, v in mapping.items():
+            if isinstance(k, str) and k.strip().upper() == target_up and isinstance(v, dict):
+                return v
+        return None
+
+    def get_param(
+            self,
+            machine: str,
+            key: str,
+            family_code: str = '',
+            default: Any = None,
+    ) -> Any:
         """
         Resolves a parameter from params by priority:
-          1. params[MACHINE]["by_family"][family_code][key]
-          2. params[MACHINE][key]
-          3. params["by_family"][family_code][key]
-          4. params[key]
-          5. default
+          1. params["machine_parameters"][MACHINE]["by_family"][family_code][key]
+          2. params["machine_parameters"][MACHINE][key]
+          3. params[MACHINE]["by_family"][family_code][key]
+          4. params[MACHINE][key]
+          5. params["by_family"][family_code][key]
+          6. params[key]
+          7. default
         """
         data = self.params if isinstance(self.params, dict) else {}
         machine_key = (machine or '').strip().upper()
         fam_key = (family_code or '').strip()
 
-        machine_cfg = None
-        if machine_key:
-            raw_cfg = data.get(machine_key)
-            if isinstance(raw_cfg, dict):
-                machine_cfg = raw_cfg
-            else:
-                for k, v in data.items():
-                    if isinstance(k, str) and k.strip().upper() == machine_key and isinstance(v, dict):
-                        machine_cfg = v
-                        break
-
-        if isinstance(machine_cfg, dict):
+        def _extract_from_cfg(cfg: dict[str, Any]) -> Any:
             if fam_key:
-                by_family = machine_cfg.get('by_family')
+                by_family = cfg.get('by_family')
                 if isinstance(by_family, dict):
-                    fam_cfg = by_family.get(fam_key)
+                    fam_cfg = self._find_section(by_family, fam_key)
                     if isinstance(fam_cfg, dict) and key in fam_cfg and fam_cfg[key] is not None:
                         return fam_cfg[key]
-            if key in machine_cfg and machine_cfg[key] is not None:
-                return machine_cfg[key]
+            if key in cfg and cfg[key] is not None:
+                return cfg[key]
+            return None
+
+        if machine_key:
+            mp = data.get('machine_parameters')
+            if isinstance(mp, dict):
+                mp_cfg = self._find_section(mp, machine_key)
+                if mp_cfg is not None:
+                    val = _extract_from_cfg(mp_cfg)
+                    if val is not None:
+                        return val
+
+            direct_cfg = self._find_section(data, machine_key)
+            if direct_cfg is not None:
+                val = _extract_from_cfg(direct_cfg)
+                if val is not None:
+                    return val
 
         if fam_key:
             root_by_family = data.get('by_family')
             if isinstance(root_by_family, dict):
-                fam_cfg = root_by_family.get(fam_key)
+                fam_cfg = self._find_section(root_by_family, fam_key)
                 if isinstance(fam_cfg, dict) and key in fam_cfg and fam_cfg[key] is not None:
                     return fam_cfg[key]
 
@@ -67,22 +94,79 @@ class MachineParamsMixin(models.Model):
         return default
 
     def get_macro_name(self, machine: str, family_code: str = '') -> str:
-        """
-        Returns the macro name/code for the target machine:
-        checks 'name' (machine+family -> machine -> family -> root JSON),
-        falling back to model field file_name.
-        """
+        """Returns the macro name/code from JSON key 'name', falling back to file_name."""
         val = self.get_param(machine, 'name', family_code=family_code)
         if val is None or val == '':
             val = getattr(self, 'file_name', '') or ''
         return str(val).strip()
 
+    def resolve_modifiers(
+            self,
+            conditions: Iterable[str],
+            machine: str = '',
+            family_code: str = '',
+    ) -> tuple[list[str], list[str]]:
+        """
+        Resolves ordered (macro_suffixes, label_suffixes) from params['modifiers']
+        for the given active conditions (e.g. ['outward', 'double_door']).
+        """
+        mods = self.get_param(machine, 'modifiers', family_code=family_code)
+        if not isinstance(mods, dict) or not mods:
+            return [], []
 
-class HardwareCustomizerMacro(MachineParamsMixin):
+        mods_by_upper = {
+            str(k).strip().upper(): v
+            for k, v in mods.items()
+            if str(k or '').strip()
+        }
+
+        collected: list[tuple[int, int, str, str]] = []
+        seq = 0
+        for raw_cond in conditions:
+            cond_key = str(raw_cond or '').strip().upper()
+            if not cond_key or cond_key not in mods_by_upper:
+                continue
+
+            cfg = mods_by_upper[cond_key]
+            if isinstance(cfg, dict):
+                sfx = str(cfg.get('suffix') or '').strip()
+                lbl = str(cfg.get('label') or cfg.get('label_suffix') or '').strip()
+                raw_order = cfg.get('order')
+                order = int(raw_order) if raw_order is not None else 50
+            elif isinstance(cfg, str) and cfg.strip():
+                sfx = ''
+                lbl = cfg.strip()
+                order = 50
+            else:
+                continue
+
+            if sfx or lbl:
+                collected.append((order, seq, sfx, lbl))
+                seq += 1
+
+        collected.sort(key=lambda item: (item[0], item[1]))
+
+        macro_suffixes: list[str] = []
+        label_suffixes: list[str] = []
+        seen_macro: set[str] = set()
+        seen_label: set[str] = set()
+
+        for _, _, sfx, lbl in collected:
+            if sfx and sfx not in seen_macro:
+                macro_suffixes.append(sfx)
+                seen_macro.add(sfx)
+            if lbl and lbl not in seen_label:
+                label_suffixes.append(lbl)
+                seen_label.add(lbl)
+
+        return macro_suffixes, label_suffixes
+
+
+class CustomizerProductionData(MachineParamsMixin):
     customizer = models.OneToOneField(
         'catalog.Customizer',
         on_delete=models.CASCADE,
-        related_name='macro_file',
+        related_name='production_data',
         verbose_name='התאמה אישית',
     )
     file_name = models.CharField(
@@ -90,27 +174,27 @@ class HardwareCustomizerMacro(MachineParamsMixin):
         blank=True,
         default='',
         verbose_name='שם קובץ / מאקרו',
-        help_text='השאר ריק אם ההתאמה רק מוסיפה סיומת למנעול/ציר דרך params.',
+        help_text='השאר ריק אם ההתאמה משפיעה רק על דוחות/מדבקות או מוסיפה סיומת דרך params.',
     )
     label_name = models.CharField(
         max_length=128,
         blank=True,
         default='',
         verbose_name='שם להדפסה על מדבקה',
-        help_text='טקסט קצר למפעיל (אופציונלי). אם ריק — יוצג שם הפרזול.',
+        help_text='טקסט קצר למפעיל (אופציונלי). אם ריק — יוצג שם הפרזול/הקסטומייזר.',
     )
     description = models.CharField(max_length=255, blank=True, verbose_name='תיאור')
 
     class Meta:
         ordering = ['file_name', 'id']
-        verbose_name = 'מאקרו פרזול / קסטומייזר'
-        verbose_name_plural = 'מאקרו פרזול וקסטומייזרים'
+        verbose_name = 'נתוני ייצור לקסטומייזר'
+        verbose_name_plural = 'נתוני ייצור לקסטומייזרים'
 
-    def __str__(self):
-        label = self.file_name or self.customizer.name
+    def __str__(self) -> str:
+        label = self.file_name or (self.customizer.name if self.customizer_id else f'#{self.pk}')
         return f"{label} ({self.description})" if self.description else label
 
-    def clean(self):
+    def clean(self) -> None:
         super().clean()
         if self.params in (None, ''):
             self.params = {}
@@ -138,14 +222,14 @@ class HardwareCustomizerMacro(MachineParamsMixin):
                 return None
             return {k.strip().upper() for k, _ in options}
 
-        def _check_name_placeholders(raw_name) -> None:
+        def _check_name_placeholders(raw_name: Any) -> None:
             if not isinstance(raw_name, str):
                 return
             for token in _PLACEHOLDER_RE.findall(raw_name):
                 if token.startswith('par'):
                     _get_allowed_keys(token)
 
-        def _walk_config(cfg: dict, path: str = '') -> None:
+        def _walk_config(cfg: dict[str, Any], path: str = '') -> None:
             _check_name_placeholders(cfg.get('name'))
 
             # Validate value_params: "par1" or ["par1", "par2"]
@@ -202,7 +286,7 @@ class HardwareCustomizerMacro(MachineParamsMixin):
                                     f'לא קיימת ברשימת האפשרויות של הקסטומייזר.'
                                 )
 
-            # Validate lock_suffix_by_handle: {"no_rosette": {"suffix": "_h", "order": 5, "label": "..."}}
+            # Validate lock_suffix_by_handle: {"small_rosette": {"suffix": "_19", "order": 5, "label": "..."}}
             h_map = cfg.get('lock_suffix_by_handle')
             if h_map is not None:
                 if not isinstance(h_map, dict):
@@ -212,13 +296,25 @@ class HardwareCustomizerMacro(MachineParamsMixin):
                         if not str(trait_key or '').strip():
                             errors.append(f'{path}lock_suffix_by_handle: מפתח מאפיין ידית לא יכול להיות ריק.')
 
-            # Recurse into machine sections and by_family overrides
+            # Validate modifiers: {"outward": {"label": "פתיחה החוצה", "suffix": "_out", "order": 10}}
+            mods = cfg.get('modifiers')
+            if mods is not None:
+                if not isinstance(mods, dict):
+                    errors.append(f'{path}modifiers חייב להיות אובייקט JSON.')
+                else:
+                    for cond_key, mod_cfg in mods.items():
+                        if not str(cond_key or '').strip():
+                            errors.append(f'{path}modifiers: מפתח תנאי לא יכול להיות ריק.')
+                        elif not isinstance(mod_cfg, (dict, str)):
+                            errors.append(f'{path}modifiers.{cond_key} חייב להיות אובייקט JSON או מחרוזת.')
+
             reserved = {
                 'value_params',
                 'param_map',
                 'lock_suffix_by_param',
                 'lock_suffix_by_handle',
                 'lock_suffix',
+                'modifiers',
             }
             for k, v in cfg.items():
                 if k not in reserved and isinstance(v, dict):
@@ -231,7 +327,7 @@ class HardwareCustomizerMacro(MachineParamsMixin):
             raise ValidationError({'params': errors})
 
 
-class PerimeterRoutingFile(MachineParamsMixin):
+class PerimeterProductionData(MachineParamsMixin):
     file_name = models.CharField(max_length=100, unique=True, verbose_name='שם קובץ')
     description = models.CharField(max_length=255, blank=True, verbose_name='תיאור')
     rebate = models.BooleanField(default=False, verbose_name='פלץ')
@@ -245,18 +341,18 @@ class PerimeterRoutingFile(MachineParamsMixin):
     class Meta:
         db_table = 'production_perimeterroutingfile'
         ordering = ['id']
-        verbose_name = 'קובץ ניקוי היקפי'
-        verbose_name_plural = 'קבצי ניקוי היקפי'
+        verbose_name = 'נתוני ייצור לניקוי היקפי'
+        verbose_name_plural = 'נתוני ייצור לניקוי היקפי'
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.file_name} ({self.description})" if self.description else self.file_name
 
 
-class FrontEngravingFile(MachineParamsMixin):
+class FrontProductionData(MachineParamsMixin):
     front = models.OneToOneField(
         'catalog.Front',
         on_delete=models.CASCADE,
-        related_name='engraving_file',
+        related_name='production_data',
         verbose_name='חזית / דוגמה',
     )
     file_name = models.CharField(max_length=100, unique=True, verbose_name='שם קובץ / מאקרו')
@@ -265,8 +361,8 @@ class FrontEngravingFile(MachineParamsMixin):
     class Meta:
         db_table = 'production_frontengravingfile'
         ordering = ['file_name']
-        verbose_name = 'קובץ חריטה לחזית'
-        verbose_name_plural = 'קבצי חריטה לחזיתות'
+        verbose_name = 'נתוני ייצור לחזית'
+        verbose_name_plural = 'נתוני ייצור לחזיתות'
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.file_name} ({self.description})" if self.description else self.file_name
