@@ -53,7 +53,7 @@ class MachineContext:
     macros: dict[str, Any] = field(
         default_factory=dict)  # Resolved macros/hardware: lock, hinge, handle, front, perimeter
     state: Any = None  # ItemRuntimeState
-    cache: Any = None  # OrderReferenceCache (0 SQL queries, access to Hardware.properties, HardwareCustomizerMacro, etc.)
+    cache: Any = None  # OrderReferenceCache (0 SQL queries, access to Hardware.properties, CustomizerProductionData, etc.)
 
 
 class BaseMachineDriver(ABC):
@@ -117,7 +117,7 @@ class BaseMachineDriver(ABC):
     @staticmethod
     def _collect_customizer_entries(ctx: MachineContext) -> list[tuple[Any, Any]]:
         """
-        Returns pairs of (HardwareCustomizerMacro, OrderItemsGroupCustomizer | None).
+        Returns pairs of (CustomizerProductionData, OrderItemsGroupCustomizer | None).
         Group customizers come first to preserve their par1..par5 values when also required by the model.
         """
         state = ctx.state
@@ -132,7 +132,7 @@ class BaseMachineDriver(ABC):
             if isinstance(cached_map, dict):
                 return cached_map.get(cust.id)
             try:
-                return cust.macro_file
+                return cust.production_data
             except ObjectDoesNotExist:
                 return None
 
@@ -439,6 +439,7 @@ class BaseMachineDriver(ABC):
         if not template:
             return ''
 
+        result = template
         tokens = _PLACEHOLDER_RE.findall(template)
         if tokens:
             replacements: dict[str, str] = {}
@@ -456,15 +457,26 @@ class BaseMachineDriver(ABC):
                     return ''
                 replacements[token] = val_str
 
-            return _PLACEHOLDER_RE.sub(lambda m: replacements[m.group(1)], template)
+            result = _PLACEHOLDER_RE.sub(lambda m: replacements[m.group(1)], template)
+        else:
+            dyn_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
+            if has_dynamic:
+                if not dyn_val:
+                    return ''
+                result = f'{template}{dyn_val}'
 
-        dyn_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
-        if has_dynamic:
-            if not dyn_val:
-                return ''
-            return f'{template}{dyn_val}'
+        if result and ctx.state and hasattr(cmf, 'resolve_modifiers'):
+            conditions = ctx.state.get_active_conditions()
+            if conditions:
+                macro_suffixes, _ = cmf.resolve_modifiers(
+                    conditions,
+                    machine=self.code,
+                    family_code=family_code,
+                )
+                if macro_suffixes:
+                    result += ''.join(macro_suffixes)
 
-        return template
+        return result
 
 
 class MachineRegistry:

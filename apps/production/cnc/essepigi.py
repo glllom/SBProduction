@@ -180,7 +180,7 @@ class EssepigiDriver(BaseMachineDriver):
             fields[14] = _resolve_coord_mm(ctx.lock_height, final_h)
 
             # Field 15: lock Z coordinate (cm -> mm).
-            lock_z = lock_macro.get_param(self.code, 'z', family_code=family_code) if lock_macro else None
+            lock_z = self._resolve_z_cm(lock_macro, family_code)
             fields[15] = _cm_to_mm_str(lock_z)
 
             # Field 16: hinge macro (+ paint_suffix when door is painted).
@@ -196,9 +196,9 @@ class EssepigiDriver(BaseMachineDriver):
             for idx, h_cm in enumerate((ctx.hinge_heights or [])[:5]):
                 fields[17 + idx] = _resolve_coord_mm(h_cm, final_h, rebate_offset_mm=hinge_rebate_mm)
 
-            # Field 22: hinge Z coordinate (cm -> mm).
-            hinge_z = hinge_macro.get_param(self.code, 'z', family_code=family_code) if hinge_macro else None
-            fields[22] = _cm_to_mm_str(hinge_z)
+                # Field 22: hinge Z coordinate (cm -> mm).
+                hinge_z = self._resolve_z_cm(hinge_macro, family_code)
+                fields[22] = _cm_to_mm_str(hinge_z)
 
         # Fields 23..32: Machining 1..10.
         if is_roughing:
@@ -284,3 +284,61 @@ class EssepigiDriver(BaseMachineDriver):
                 ctx.state.add_error(
                     f"Essepigi: אין סלוטים פנויים (Machining 2–6) עבור מאקרו '{fname}'"
                 )
+
+    def _resolve_z_cm(self, macro: Any, family_code: str) -> float | None:
+        """
+        Resolves the Z coordinate (in cm) for Essepigi from:
+          1. macro.params['machine_parameters']['ESSEPIGI']['z']
+          2. Fallback to standard get_param(self.code, 'z', family_code=family_code)
+
+        Supports both scalar values and reverse family maps:
+            {"0.4": ["f04", "f08"], "1.2": ["f03", "f07"]}
+        """
+        if not macro:
+            return None
+
+        raw_z: Any = None
+        params = getattr(macro, 'params', None)
+        if isinstance(params, dict):
+            machine_params = params.get('machine_parameters')
+            if isinstance(machine_params, dict):
+                target = self.code.strip().upper()
+                machine_cfg = next(
+                    (
+                        v for k, v in machine_params.items()
+                        if isinstance(k, str) and k.strip().upper() == target and isinstance(v, dict)
+                    ),
+                    None,
+                )
+                if isinstance(machine_cfg, dict) and 'z' in machine_cfg:
+                    raw_z = machine_cfg['z']
+
+        if raw_z is None:
+            raw_z = self._get_param(macro, 'z', family_code=family_code)
+
+        if isinstance(raw_z, dict):
+            fam_target = (family_code or '').strip().upper()
+            if not fam_target:
+                return None
+            for z_key, families in raw_z.items():
+                if isinstance(families, str):
+                    fam_list = [families]
+                elif isinstance(families, (list, tuple, set)):
+                    fam_list = list(families)
+                else:
+                    continue
+
+                if any(str(f).strip().upper() == fam_target for f in fam_list):
+                    try:
+                        return float(str(z_key).strip())
+                    except (ValueError, TypeError):
+                        return None
+            return None
+
+        if raw_z in (None, ''):
+            return None
+
+        try:
+            return float(str(raw_z).strip())
+        except (ValueError, TypeError):
+            return None

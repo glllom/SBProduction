@@ -267,12 +267,12 @@ class CustomizerAdmin(ModelAdmin):
     form = CustomizerAdminForm
     list_display = (
         'id', 'code', 'name', 'tag', 'plugin_code', 'hidden_in_sales',
-        'outward_replacement', 'active', 'hardware',
+        'active', 'hardware',
     )
-    list_select_related = ('hardware', 'outward_replacement')
+    list_select_related = ('hardware',)
     list_filter = ('active', 'hidden_in_sales', 'plugin_code', 'tag')
     search_fields = ('code', 'name', 'tag', 'plugin_code', 'description')
-    autocomplete_fields = ('hardware', 'outward_replacement')
+    autocomplete_fields = ('hardware',)
     filter_horizontal = ('product_types', 'product_families', 'product_models')
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
     save_as = True
@@ -282,7 +282,7 @@ class CustomizerAdmin(ModelAdmin):
                 'code', 'name', 'description',
                 'active', 'hidden_in_sales',
                 ('tag', 'plugin_code'),
-                'outward_replacement',
+
             )
         }),
         ('שיוך לקטלוג (ריק = גלובלי)', {

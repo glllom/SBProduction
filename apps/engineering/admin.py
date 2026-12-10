@@ -8,13 +8,13 @@ from unfold.admin import ModelAdmin, TabularInline
 
 from .models import (
     BOM,
+    CustomizerProductionData,
     CustomizerProductionStation,
     CustomizerPuzzleMapping,
-    FrontEngravingFile,
-    HardwareCustomizerMacro,
+    FrontProductionData,
     HingeStandardHeight,
     LockStandardHeight,
-    PerimeterRoutingFile,
+    PerimeterProductionData,
     ProductEngineeringRule,
     ProductionRoute,
     ProductionRouteStep,
@@ -317,8 +317,8 @@ class CustomizerPuzzleMappingAdmin(ModelAdmin):
     autocomplete_fields = ('customizer', 'preset')
 
 
-@admin.register(PerimeterRoutingFile)
-class PerimeterRoutingFileAdmin(ModelAdmin):
+@admin.register(PerimeterProductionData)
+class PerimeterProductionDataAdmin(ModelAdmin):
     list_display = ('id', 'file_name', 'display_doors', 'rebate', 'description')
     list_filter = ('rebate', 'doors')
     search_fields = ('file_name', 'description', 'doors__name')
@@ -334,8 +334,8 @@ class PerimeterRoutingFileAdmin(ModelAdmin):
     display_doors.short_description = 'דגמי דלתות'
 
 
-@admin.register(HardwareCustomizerMacro)
-class HardwareCustomizerMacroAdmin(ModelAdmin):
+@admin.register(CustomizerProductionData)
+class CustomizerProductionDataAdmin(ModelAdmin):
     list_display = ('id', 'file_name', 'customizer', 'display_hardware', 'label_name', 'description')
     list_select_related = ('customizer', 'customizer__hardware')
     list_filter = ('customizer__hardware__role',)
@@ -351,7 +351,7 @@ class HardwareCustomizerMacroAdmin(ModelAdmin):
         ('מידע כללי', {
             'fields': ('customizer', 'file_name', 'label_name', 'description')
         }),
-        ('הוראות CNC (JSON)', {
+        ('נתוני ייצור ו-CNC (JSON)', {
             'fields': ('params',)
         }),
     )
@@ -362,8 +362,8 @@ class HardwareCustomizerMacroAdmin(ModelAdmin):
         return str(hw) if hw else '-'
 
 
-@admin.register(FrontEngravingFile)
-class FrontEngravingFileAdmin(ModelAdmin):
+@admin.register(FrontProductionData)
+class FrontProductionDataAdmin(ModelAdmin):
     list_display = ('id', 'file_name', 'front', 'description')
     list_select_related = ('front',)
     search_fields = ('file_name', 'description', 'front__name', 'front__code')

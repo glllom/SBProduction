@@ -314,13 +314,13 @@ class WarehousePackingSlipService:
                 size_pool = sized_variants_map.get(c_name, [])
                 dims_to_check = panel_dims if panel_dims else [{'width': item.width, 'height': item.height}]
 
-                # Проверяем наличие фальца (из spec.edge_shape или напрямую из PerimeterRoutingFile)
+                # Проверяем наличие фальца (из spec.edge_shape или напрямую из PerimeterProductionData)
                 if item_sp is not None:
                     has_rebate = bool(getattr(item_sp, 'edge_shape', False))
                 else:
-                    from apps.engineering.models import PerimeterRoutingFile
+                    from apps.engineering.models import PerimeterProductionData
                     fam = getattr(group.product, 'product_family', None) if group.product else None
-                    routing_obj = PerimeterRoutingFile.objects.filter(doors=fam).first() if fam else None
+                    routing_obj = PerimeterProductionData.objects.filter(doors=fam).first() if fam else None
                     has_rebate = bool(routing_obj and routing_obj.rebate)
 
                 if size_pool:
