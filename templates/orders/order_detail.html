@@ -119,7 +119,7 @@
                      data-bs-toggle="tooltip"
                      title="דגם ידית נבחר עבור ההזמנה">
                     <div class="text-muted small">ידית</div>
-                    <div class="fw-medium">{{ order.handle.name|default:"-" }}</div>
+                    <div class="fw-medium">{{ order.handle.common_name|default:order.handle.name|default:"-" }}</div>
                 </div>
                 <div class="col-6 col-md-4 col-xl-3"
                      data-bs-toggle="tooltip"
