@@ -1,1 +1,37 @@
 [2026-12-08 11:24:21,163] ERROR django.request: Bad Gateway: /production/order/105/labels/print/
+[2026-12-10 12:44:57,089] ERROR django.request: Internal Server Error: /admin/
+Traceback (most recent call last):
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\core\handlers\exception.py", line 55, in inner
+    response = get_response(request)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\core\handlers\base.py", line 198, in _get_response
+    response = wrapped_callback(request, *callback_args, **callback_kwargs)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\contrib\admin\sites.py", line 266, in wrapper
+    return self.admin_view(view, cacheable)(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\utils\decorators.py", line 192, in _view_wrapper
+    result = _process_exception(request, e)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\utils\decorators.py", line 190, in _view_wrapper
+    response = view_func(request, *args, **kwargs)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\views\decorators\cache.py", line 80, in _view_wrapper
+    response = view_func(request, *args, **kwargs)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\contrib\admin\sites.py", line 247, in inner
+    return view(request, *args, **kwargs)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\unfold\sites.py", line 125, in index
+    **self.each_context(request),
+      ~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\unfold\sites.py", line 99, in each_context
+    "sidebar_navigation": self.get_sidebar_list(request)
+                          ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\unfold\sites.py", line 327, in get_sidebar_list
+    group["items"] = self._get_navigation_items(request, group["items"], tabs)
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\unfold\sites.py", line 349, in _get_navigation_items
+    if not link:
+           ^^^^
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\utils\functional.py", line 187, in __wrapper__
+    result = func(*self._args, **self._kw)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\urls\base.py", line 98, in reverse
+    resolved_url = resolver._reverse_with_prefix(view, prefix, *args, **kwargs)
+  File "C:\Users\glebo\PycharmProjects\SBProduction\.venv\Lib\site-packages\django\urls\resolvers.py", line 842, in _reverse_with_prefix
+    raise NoReverseMatch(msg)
+django.urls.exceptions.NoReverseMatch: Reverse for 'engineering_hardwaremacrofile_changelist' not found. 'engineering_hardwaremacrofile_changelist' is not a valid view function or pattern name.

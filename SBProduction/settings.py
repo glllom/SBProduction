@@ -258,9 +258,9 @@ UNFOLD = {
                 'collapsible': True,
                 'items': [
                     {
-                        'title': 'מאקרו פרזול (מנעול/ציר)',
+                        'title': 'מאקרו פרזול וקסטומייזרים',
                         'icon': 'memory',
-                        'link': reverse_lazy('admin:engineering_hardwaremacrofile_changelist'),
+                        'link': reverse_lazy('admin:engineering_hardwarecustomizermacro_changelist'),
                     },
                     {
                         'title': 'חריטה לחזיתות',
@@ -271,16 +271,6 @@ UNFOLD = {
                         'title': 'קבצי ניקוי היקפי',
                         'icon': 'crop_free',
                         'link': reverse_lazy('admin:engineering_perimeterroutingfile_changelist'),
-                    },
-                    {
-                        'title': 'מאקרו התאמות אישיות',
-                        'icon': 'extension',
-                        'link': reverse_lazy('admin:engineering_customizermacrofile_changelist'),
-                    },
-                    {
-                        'title': 'מאפייני עיבוד מיוחדים',
-                        'icon': 'build_circle',
-                        'link': reverse_lazy('admin:catalog_machiningfeature_changelist'),
                     },
                     {
                         'title': 'מחולל ספריות CNC',
