@@ -23,6 +23,17 @@ MODE_KEYWORDS = (
 LOCK_ALIGNMENT_ERROR = "לא ניתן לקבוע גובה מנעול אוטומטית עבור חלק מהדלתות — נא להגדיר ידנית"
 
 
+def _has_extra_hinge_customizer(state: ItemRuntimeState, cache: OrderReferenceCache) -> bool:
+    family = getattr(state.product, 'product_family', None) if state.product else None
+    family_code = str(getattr(family, 'code', '') or '').strip()
+
+    for gc in state.customizers:
+        prod_data = cache.customizer_macros.get(gc.customizer_id)
+        if prod_data and bool(prod_data.get_param('', 'extra_hinge', family_code=family_code)):
+            return True
+    return False
+
+
 def calculate_hardware(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     if not state.spec.has_door:
         state.spec.lock_height = None
@@ -354,8 +365,28 @@ def _calculate_hinge_positions(state: ItemRuntimeState, cache: OrderReferenceCac
     elif state.hinge_hardware_id and state.product and state.product.product_family_id:
         door_h = float(item.height or 0)
         rules = cache.hinge_rules.get((state.product.product_family_id, state.hinge_hardware_id), [])
-        std = next((r for r in rules if float(r.min_height) <= door_h <= float(r.max_height)), None)
-        if std:
+        matching_rules = [
+            r for r in rules
+            if float(r.min_height) <= door_h <= float(r.max_height)
+        ]
+
+        if matching_rules:
+            matching_rules.sort(key=lambda r: (int(r.hinge_count or 0), r.id))
+            use_extra = _has_extra_hinge_customizer(state, cache)
+
+            if use_extra:
+                min_count = int(matching_rules[0].hinge_count or 0)
+                max_rule = matching_rules[-1]
+                if len(matching_rules) < 2 or int(max_rule.hinge_count or 0) <= min_count:
+                    state.add_error(
+                        f"לא נמצא סט צירים מורחב (ציר נוסף) עבור '{spec.hinge_name}' "
+                        f"לגובה {door_h:g} (דלת מס' {item.mark or item.id})"
+                    )
+                    return
+                std = max_rule
+            else:
+                std = matching_rules[0]
+
             effective_heights = []
             for i in range(1, 6):
                 val = getattr(std, f'value{i}', None)

@@ -37,11 +37,11 @@
                         title="הדפסת טופס מידות">
                     <i class="bi bi-printer me-1"></i>הדפסה
                 </button>
-                <a href="{% url 'order-detail' order.pk %}"
-                   class="btn btn-sm btn-outline-secondary">
-                    <span>חזרה להזמנה</span>
-                    <i class="bi bi-arrow-left ms-1"></i>
-                </a>
+                {#                <a href="{% url 'order-detail' order.pk %}"#}
+                {#                   class="btn btn-sm btn-outline-secondary">#}
+                {#                    <span>חזרה להזמנה</span>#}
+                {#                    <i class="bi bi-arrow-left ms-1"></i>#}
+                {#                </a>#}
             </div>
         </div>
         <!-- Печатная шапка -->
@@ -162,6 +162,7 @@
                                 <div class="d-inline-flex align-items-center justify-content-center gap-1">
                                     {% if order.sketch or item.sketch %}
                                         <a href="
+
 
 
 
