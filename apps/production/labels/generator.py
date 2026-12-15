@@ -1,12 +1,5 @@
 """
 Single-pass BarTender / CNC production label generator (DoorLabelGenerator).
-
-Principles:
-    1. Runs once at the end of OrderSpecEngine.execute(), after geometry, BOM,
-       hardware, routing, and batch lock-height alignment are finalized.
-    2. Uses preloaded OrderReferenceCache exclusively (0 DB queries during draft
-       building; DB sync runs in one transaction via bulk_update / bulk_create).
-    3. Single place where linear dimensions are converted from cm to mm for CNC QR payloads.
 """
 
 from __future__ import annotations
@@ -23,7 +16,6 @@ from apps.production.engine.cache import OrderReferenceCache
 from apps.production.engine.calculators.base import ItemRuntimeState
 from apps.production.models import DoorLabel
 
-# DoorLabel fields updated on recalculation (print_count and last_printed_at are preserved).
 _LABEL_UPDATE_FIELDS = [
     'order_number', 'client_name', 'completion_date',
     'item_mark', 'total_items',
@@ -38,14 +30,7 @@ _LABEL_UPDATE_FIELDS = [
 
 
 class DoorLabelGenerator:
-    """
-    Generator and synchronizer for the DoorLabel table.
-
-    Lifecycle:
-        1. build_drafts_for_order(...) - pure in-memory calculation (0 SQL queries).
-        2. persist_drafts(...) - batch updates/creates DoorLabel rows while preserving
-           print history and removing obsolete labels only for recalculated items.
-    """
+    """Generator and synchronizer for the DoorLabel table."""
 
     @classmethod
     def build_drafts_for_order(
@@ -54,7 +39,6 @@ class DoorLabelGenerator:
             states_by_batch: dict[str, list[ItemRuntimeState]],
             cache: OrderReferenceCache,
     ) -> list[dict[str, Any]]:
-        """Builds a flat list of DoorLabel draft dicts for all door items in the order."""
         all_drafts: list[dict[str, Any]] = []
         for batch_states in states_by_batch.values():
             for state in batch_states:
@@ -71,12 +55,6 @@ class DoorLabelGenerator:
     @classmethod
     @transaction.atomic
     def persist_drafts(cls, order: Order, all_drafts: list[dict[str, Any]]) -> None:
-        """
-        Synchronizes DoorLabel rows for recalculated order items:
-            - matching (order_item_id, leaf_role, label_type) rows are updated keeping print_count;
-            - new rows are inserted via bulk_create;
-            - obsolete labels for the same order_item_id are deleted; other batches stay untouched.
-        """
         if not all_drafts:
             return
 
@@ -106,7 +84,6 @@ class DoorLabelGenerator:
             else:
                 to_create.append(DoorLabel(**draft))
 
-        # Remove orphaned labels for recalculated items (e.g. leaf role changed).
         obsolete_ids = [
             lbl.id for key, lbl in existing_map.items()
             if key not in active_keys
@@ -126,7 +103,6 @@ class DoorLabelGenerator:
             state: ItemRuntimeState,
             cache: OrderReferenceCache,
     ) -> list[dict[str, Any]]:
-        """Builds the label set (1-2 leaves x 2-3 label types) for a single door."""
         spec = state.spec
         item = state.item
         group = state.group
@@ -135,7 +111,6 @@ class DoorLabelGenerator:
         family_id = getattr(product, 'product_family_id', None) if product else None
         front = (getattr(group, 'front', None) or getattr(order, 'front', None)) if group else None
 
-        # 1. Determine leaf roles and label types.
         roles = (
             [DoorLabel.LeafRole.ACTIVE, DoorLabel.LeafRole.PASSIVE]
             if spec.is_double_door
@@ -148,7 +123,6 @@ class DoorLabelGenerator:
         if spec.is_hidden_wood_edge:
             label_types.insert(0, DoorLabel.LabelType.PRE_ROUGHING)
 
-        # 2. Panel geometry and paint flag.
         panels = spec.panel_dimensions or []
         finish_type = str(
             getattr(front, 'finish_type', '')
@@ -161,7 +135,6 @@ class DoorLabelGenerator:
             and finish_type not in ('FORMICA', 'NO_PAINT')
         )
 
-        # 3. Resolve lock/hinge macros and active handle hardware.
         hinge_id = state.hinge_hardware_id
         if not hinge_id:
             hinge_bi = next((bi for bi in spec.bom_items if str(bi.tag or '').lower() == 'hinge'), None)
@@ -184,13 +157,11 @@ class DoorLabelGenerator:
             if handle_id:
                 handle_hw = cache.hardware_by_id.get(handle_id)
 
-        lock_label = cls._format_hardware_label(spec.lock_name, lock_macro)
-        hinge_label = cls._format_hardware_label(spec.hinge_name, hinge_macro)
+        lock_label = cls._format_hardware_label(spec.lock_name, lock_macro, default_empty='ללא מנעול')
+        hinge_label = cls._format_hardware_label(spec.hinge_name, hinge_macro, default_empty='ללא צירים')
 
-        # 4. Front engraving macro, customizer summary, and hinge heights string.
         front_macro_obj = cache.front_engraving_files.get(front.id) if front else None
         fallback_front_code = cache.front_engravings.get(front.id, '') if front else ''
-        addons_summary = cls._build_addons_summary(spec)
         hinges_str = ' / '.join(
             f'{float(h):g}'
             for h in (spec.hinge_heights or [])[:5]
@@ -290,7 +261,7 @@ class DoorLabelGenerator:
                     'lock_height': spec.lock_height,
                     'hinge_name': hinge_label,
                     'hinges_str': hinges_str,
-                    'addons_summary': addons_summary,
+                    'addons_summary': '',
                     'comment': comment,
                     'target_machine': target_machine,
                     'front_program_code': front_program_code,
@@ -324,6 +295,7 @@ class DoorLabelGenerator:
                         f'{base_lock_text} {suffix_text}' if base_lock_text else suffix_text
                     )[:128]
 
+                draft['addons_summary'] = cls._build_addons_summary(spec, ctx, driver, family_code)
                 draft['qr_payload'] = driver.build_qr_payload(ctx)
                 drafts.append(draft)
 
@@ -337,12 +309,6 @@ class DoorLabelGenerator:
             leaf_h: float | None,
             spec: Any,
     ) -> tuple[float | None, float | None, float | None]:
-        """
-        Returns (width, width_bottom, height) in cm for label display:
-          - Label 0 (PRE_ROUGHING): minus edge thickness on active sides;
-          - Label 1 (ROUGHING): minus edge thickness for non-hidden edge, full size for hidden edge;
-          - Label 2 (FINISHING): final leaf dimensions.
-        """
         if label_type == DoorLabel.LabelType.FINISHING:
             return leaf_w, leaf_w_bottom, leaf_h
 
@@ -375,7 +341,6 @@ class DoorLabelGenerator:
 
     @staticmethod
     def _cm_to_mm(val: float) -> float:
-        """Converts linear leaf dimensions from cm to mm for CNC."""
         if val <= 0:
             return 0.0
         return round(val * 10.0, 2)
@@ -390,7 +355,6 @@ class DoorLabelGenerator:
             machine: str = '',
             family_code: str = '',
     ) -> tuple[str, bool, PerimeterProductionData | None]:
-        """Selects perimeter routing filename, rebate flag, and PerimeterProductionData object."""
         routing_obj: PerimeterProductionData | None = None
 
         if label_type == DoorLabel.LabelType.PRE_ROUGHING:
@@ -406,7 +370,6 @@ class DoorLabelGenerator:
         if not raw_filename:
             return '', rebate, routing_obj
 
-        # Append _dbl1 / _dbl2 suffix for double doors.
         if leaf_role == DoorLabel.LeafRole.ACTIVE:
             suffix = '_dbl1'
         elif leaf_role == DoorLabel.LeafRole.PASSIVE:
@@ -484,11 +447,9 @@ class DoorLabelGenerator:
             state: ItemRuntimeState,
             cache: OrderReferenceCache,
     ) -> CustomizerProductionData | None:
-        """Resolves CustomizerProductionData from active customizers first, then by hardware_id or common_name."""
         if not hardware_id:
             return None
 
-        # 1. Exact match among active group customizers.
         for gc in getattr(state, 'customizers', None) or []:
             cust = getattr(gc, 'customizer', None)
             if cust and cust.hardware_id == hardware_id:
@@ -496,12 +457,10 @@ class DoorLabelGenerator:
                 if macro is not None:
                     return macro
 
-        # 2. Direct reverse lookup by hardware_id (BOM default or substitute).
         macro = cache.hardware_macros_by_hw_id.get(hardware_id)
         if macro is not None:
             return macro
 
-        # 3. Fallback by matching common_name and role (WC/CYLINDER/KEY variants).
         hw = cache.hardware_by_id.get(hardware_id)
         hw_cn = (hw.common_name or '').strip() if hw else ''
         if hw and hw_cn:
@@ -517,27 +476,56 @@ class DoorLabelGenerator:
         return None
 
     @staticmethod
-    def _format_hardware_label(base_name: str, macro: CustomizerProductionData | None) -> str:
+    def _format_hardware_label(
+            base_name: str,
+            macro: CustomizerProductionData | None,
+            default_empty: str = '',
+    ) -> str:
         """Formats operator-facing lock/hinge label text."""
-        if macro and macro.label_name and macro.label_name.strip():
-            return macro.label_name.strip()[:128]
-        return (base_name or '')[:128]
+        if macro:
+            json_label = str(macro.get_param('', 'label') or '').strip()
+            if json_label:
+                return json_label[:128]
+            if macro.label_name and macro.label_name.strip():
+                return macro.label_name.strip()[:128]
+        return ((base_name or '').strip() or default_empty)[:128]
 
     @staticmethod
-    def _build_addons_summary(spec: Any) -> str:
-        """Builds a pipe-separated summary of label customizers."""
+    def _build_addons_summary(
+            spec: Any,
+            ctx: MachineContext,
+            driver: Any,
+            family_code: str,
+    ) -> str:
+        """
+        Builds a pipe-separated summary of label customizers.
+        Uses concise label / label_override from CustomizerProductionData.params when defined,
+        otherwise falls back to 'Name (param: value)'.
+        """
+        custom_labels_by_name: dict[str, str] = {}
+        for cmf, gc in driver._collect_customizer_entries(ctx):
+            resolved = driver.resolve_customizer_label(ctx, cmf, gc, family_code=family_code)
+            if resolved:
+                cust = getattr(cmf, 'customizer', None)
+                cust_name = str(getattr(cust, 'name', '') or '').strip()
+                if cust_name:
+                    custom_labels_by_name[cust_name] = resolved
+
         parts: list[str] = []
         for c in spec.label_customizers or []:
+            c_name = (c.name or '').strip()
+            if c_name in custom_labels_by_name:
+                parts.append(custom_labels_by_name[c_name])
+                continue
             p_strs = [f'{p.label}:{p.value}' for p in (c.params or [])]
             if p_strs:
-                parts.append(f"{c.name} ({', '.join(p_strs)})")
-            elif c.name:
-                parts.append(c.name)
+                parts.append(f"{c_name} ({', '.join(p_strs)})")
+            elif c_name:
+                parts.append(c_name)
         return ' | '.join(parts)
 
     @staticmethod
     def _invert_direction_label(direction: str) -> str:
-        """Inverts opening direction for the passive leaf (R<->L, ימין<->שמאל)."""
         raw = str(direction or '').strip()
         if not raw:
             return ''

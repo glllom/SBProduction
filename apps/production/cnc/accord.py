@@ -14,7 +14,6 @@ from .registry import BaseMachineDriver, MachineContext, register_machine
 
 
 def _fmt(val: Any, default: str = '0') -> str:
-    """Formats a number without trailing zeros or returns default."""
     if val is None or val == '':
         return default
     if isinstance(val, bool):
@@ -25,14 +24,12 @@ def _fmt(val: Any, default: str = '0') -> str:
 
 
 def _cm_to_mm_str(val: float | None) -> str:
-    """Converts a coordinate from cm to mm (returns '0' if missing)."""
     if val is None:
         return '0'
     return _fmt(round(float(val) * 10.0, 2))
 
 
 def _ensure_ext(path: str, ext: str = '.pgm') -> str:
-    """Appends the file extension if not already present."""
     return path if path.lower().endswith(ext.lower()) else f'{path}{ext}'
 
 
@@ -47,43 +44,19 @@ class _BaseAccordDriver(BaseMachineDriver):
             customizer_entries: list[tuple[Any, Any]],
             family_code: str,
     ) -> list[tuple[str, str]]:
-        """
-        Builds (key, value) pairs for active auxiliary customizers on Accord:
-          - skips hardware-role macros (lock / hinge);
-          - resolves key from ACCORD.name -> root.name -> file_name;
-          - uses param_map / value_params when defined, otherwise defaults to '1'.
-        """
+        """Builds (key, value) pairs for active auxiliary customizers on Accord."""
         pairs: list[tuple[str, str]] = []
         seen_keys: set[str] = set()
 
         for cmf, gc in customizer_entries:
             if self._is_hardware_role_macro(cmf, ctx):
                 continue
-            if not self._is_macro_enabled(cmf, family_code=family_code):
+
+            kv = self.resolve_customizer_kv(ctx, cmf, gc, family_code=family_code)
+            if not kv:
                 continue
 
-            key = self._get_macro_name(cmf, family_code=family_code)
-            if not key:
-                continue
-
-            if any(ch.isspace() or ch == '=' for ch in key):
-                if ctx.state:
-                    ctx.state.add_error(f"{self.code}: שם פרמטר לא תקין '{key}' (רווחים ו-'=' אסורים)")
-                continue
-
-            resolved_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
-            if has_dynamic:
-                if not resolved_val:
-                    continue
-                val_str = resolved_val
-            else:
-                val_str = _fmt(resolved_val, default='1') if resolved_val not in (None, '') else '1'
-
-            if any(ch.isspace() for ch in val_str):
-                if ctx.state:
-                    ctx.state.add_error(f"{self.code}: הערך '{val_str}' עבור '{key}' מכיל רווחים")
-                continue
-
+            key, val_str = kv
             key_norm = key.lower()
             if key_norm in seen_keys:
                 if ctx.state:
@@ -101,10 +74,8 @@ class _BaseAccordDriver(BaseMachineDriver):
         family_code = self._resolve_family_code(ctx)
         customizer_entries = self._collect_customizer_entries(ctx)
 
-        # 1. Program path and filename.
         file_path = self._build_file_path(ctx, family_code, customizer_entries)
 
-        # 2. Panel dimensions in mm.
         dimensions = [
             f'DX{_fmt(ctx.height_mm)}',
             f'DY{_fmt(ctx.width_mm)}',
@@ -117,7 +88,6 @@ class _BaseAccordDriver(BaseMachineDriver):
         ):
             dimensions.append(f'bDY={_fmt(ctx.width_bottom_mm)}')
 
-        # 3. Lock, hinges, engraving, and auxiliary customizers.
         is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING
         if is_finishing:
             lock_val = self._resolve_lock_height_mm(ctx)
@@ -148,59 +118,7 @@ class _BaseAccordDriver(BaseMachineDriver):
             family_code: str,
             customizer_entries: list[tuple[Any, Any]],
     ) -> str:
-        """Returns the target .pgm file path for the specific Accord mode."""
         raise NotImplementedError
-
-    @staticmethod
-    def _get_from_machine_section(obj: Any, machine_code: str, key: str, family_code: str = '') -> Any:
-        """Reads a key strictly inside a specific machine section in obj.params (no root fallback)."""
-        data = getattr(obj, 'params', None)
-        if not isinstance(data, dict):
-            return None
-
-        target = (machine_code or '').strip().upper()
-        machine_cfg = data.get(target)
-        if not isinstance(machine_cfg, dict):
-            machine_cfg = next(
-                (
-                    v for k, v in data.items()
-                    if isinstance(k, str) and k.strip().upper() == target and isinstance(v, dict)
-                ),
-                None,
-            )
-        if not isinstance(machine_cfg, dict):
-            return None
-
-        fam_key = (family_code or '').strip()
-        if fam_key:
-            by_family = machine_cfg.get('by_family')
-            if isinstance(by_family, dict):
-                fam_cfg = by_family.get(fam_key)
-                if isinstance(fam_cfg, dict) and key in fam_cfg and fam_cfg[key] is not None:
-                    return fam_cfg[key]
-
-        if key in machine_cfg and machine_cfg[key] is not None:
-            return machine_cfg[key]
-
-        return None
-
-    def _get_param(self, obj: Any, key: str, family_code: str = '', default: Any = None) -> Any:
-        """
-        Resolves a parameter from obj.params:
-          1. Current machine section (self.code)
-          2. For ACCORD_CUSTOM: fallback to ACCORD_STD section
-          3. Root JSON -> default
-        """
-        if not obj or not hasattr(obj, 'get_param'):
-            return default
-
-        if self.code != 'ACCORD_STD':
-            own_val = self._get_from_machine_section(obj, self.code, key, family_code)
-            if own_val is not None:
-                return own_val
-            return obj.get_param('ACCORD_STD', key, family_code=family_code, default=default)
-
-        return obj.get_param(self.code, key, family_code=family_code, default=default)
 
     @staticmethod
     def _resolve_family_code(ctx: MachineContext) -> str:
@@ -213,7 +131,6 @@ class _BaseAccordDriver(BaseMachineDriver):
 
     @staticmethod
     def _resolve_leaf_suffix(ctx: MachineContext) -> str:
-        """Returns leaf suffix for double doors ('_dbl1' / '_dbl2' / '')."""
         if ctx.leaf_role == DoorLabel.LeafRole.ACTIVE:
             return '_dbl1'
         if ctx.leaf_role == DoorLabel.LeafRole.PASSIVE:
@@ -221,7 +138,6 @@ class _BaseAccordDriver(BaseMachineDriver):
         return ''
 
     def _resolve_direction(self, ctx: MachineContext) -> str:
-        """Returns 'L' or 'R'; inverts direction for the passive leaf."""
         item = getattr(ctx.state, 'item', None) if ctx.state else None
         base_candidates = (
             getattr(ctx.spec, 'direction_code', ''),
@@ -303,21 +219,16 @@ class AccordStandardDriver(_BaseAccordDriver):
     ) -> str:
         root = self.ROOT_DIR.rstrip('\\')
 
-        # Perimeter routing for pre-roughing / roughing labels (0 / 1).
         if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING) and ctx.cnc_program:
             prog = _ensure_ext(ctx.cnc_program.strip(), self.FILE_EXT)
             return f'{root}\\{prog}'
 
-        # Lock macro (+ ordered suffixes from handle traits, params, and customizers).
         lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
         lock_dir = lock_code or self.NO_MACRO_FALLBACK
 
-        # Hinge macro.
-        hinge_macro = ctx.macros.get('hinge')
-        hinge_code = self._get_macro_name(hinge_macro, family_code=family_code) if hinge_macro else ''
+        hinge_code = self.resolve_hinge_macro_name(ctx, customizer_entries, family_code=family_code)
         hinge_dir = hinge_code or self.NO_MACRO_FALLBACK
 
-        # Double-door leaf suffix and opening direction.
         leaf_suffix = self._resolve_leaf_suffix(ctx)
         direction = self._resolve_direction(ctx) or '0'
 
@@ -329,6 +240,7 @@ class AccordStandardDriver(_BaseAccordDriver):
 class AccordCustomDriver(_BaseAccordDriver):
     """SCM Accord manual project mode (special detail) keyed by order group index."""
 
+    fallback_machine: ClassVar[str] = 'ACCORD_STD'
     PROJECTS_ROOT: ClassVar[str] = r'\PROJECTS'
 
     def _build_file_path(
@@ -347,7 +259,6 @@ class AccordCustomDriver(_BaseAccordDriver):
 
     @staticmethod
     def _resolve_group_number(ctx: MachineContext) -> int:
-        """Returns the 1-based ordinal number of the group within its order (ordered by id)."""
         state = ctx.state
         group = getattr(state, 'group', None) if state else None
         order = getattr(state, 'order', None) if state else None

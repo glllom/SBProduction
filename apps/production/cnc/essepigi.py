@@ -82,7 +82,6 @@ class EssepigiDriver(BaseMachineDriver):
             or getattr(ctx.spec, 'rebate', False)
             or getattr(ctx.spec, 'edge_shape', False)
         )
-        is_paint = bool(ctx.draft.get('is_paint'))
         family_code = str(ctx.draft.get('product_family_code') or '')
 
         is_hidden_edge = bool(getattr(ctx.spec, 'is_hidden_wood_edge', False))
@@ -108,13 +107,11 @@ class EssepigiDriver(BaseMachineDriver):
 
         match ctx.label_type:
             case DoorLabel.LabelType.PRE_ROUGHING:
-                # Label 0 (hidden wood edge): pre-roughing before applying hidden edge and covering.
                 final_h = round(base_h - edge_h_mm, 2)
                 final_w = round(base_w - edge_w_mm, 2)
                 raw_h = round(final_h + 10.0, 2)
                 raw_w = round(final_w + 10.0, 2)
             case DoorLabel.LabelType.ROUGHING:
-                # Label 1: subtract non-hidden edge thickness; hidden edge is already applied after label 0.
                 deduct_h = 0.0 if is_hidden_edge else edge_h_mm
                 deduct_w = 0.0 if is_hidden_edge else edge_w_mm
                 final_h = round(base_h - rebate_h_mm - deduct_h, 2)
@@ -122,7 +119,6 @@ class EssepigiDriver(BaseMachineDriver):
                 raw_h = round(base_h - deduct_h + 10.0, 2)
                 raw_w = round(base_w - deduct_w + 10.0, 2)
             case _:
-                # Label 2 (FINISHING): final panel size.
                 final_h = round(base_h - rebate_h_mm, 2)
                 final_w = round(base_w - rebate_w_mm, 2)
                 raw_h = final_h
@@ -172,7 +168,7 @@ class EssepigiDriver(BaseMachineDriver):
             lock_macro = ctx.macros.get('lock')
             hinge_macro = ctx.macros.get('hinge')
 
-            # Field 13: lock macro (+ ordered suffixes from handle traits, params, and customizers).
+            # Field 13: lock macro (+ ordered suffixes).
             lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
             fields[13] = _fmt(lock_code)
 
@@ -180,15 +176,10 @@ class EssepigiDriver(BaseMachineDriver):
             fields[14] = _resolve_coord_mm(ctx.lock_height, final_h)
 
             # Field 15: lock Z coordinate (cm -> mm).
-            lock_z = self._resolve_z_cm(lock_macro, family_code)
-            fields[15] = _cm_to_mm_str(lock_z)
+            fields[15] = _cm_to_mm_str(self._resolve_z_cm(lock_macro, family_code))
 
-            # Field 16: hinge macro (+ paint_suffix when door is painted).
-            hinge_code = hinge_macro.get_macro_name(self.code, family_code=family_code) if hinge_macro else ''
-            if hinge_code and is_paint:
-                paint_suffix = hinge_macro.get_param(self.code, 'paint_suffix', family_code=family_code)
-                if paint_suffix not in (None, ''):
-                    hinge_code += str(paint_suffix).strip()
+            # Field 16: hinge macro (+ ordered suffixes, e.g. modifiers.paint).
+            hinge_code = self.resolve_hinge_macro_name(ctx, customizer_entries, family_code=family_code)
             fields[16] = _fmt(hinge_code)
 
             # Fields 17..21: hinge 1..5 heights (X coordinates, mm).
@@ -196,9 +187,9 @@ class EssepigiDriver(BaseMachineDriver):
             for idx, h_cm in enumerate((ctx.hinge_heights or [])[:5]):
                 fields[17 + idx] = _resolve_coord_mm(h_cm, final_h, rebate_offset_mm=hinge_rebate_mm)
 
-                # Field 22: hinge Z coordinate (cm -> mm).
-                hinge_z = self._resolve_z_cm(hinge_macro, family_code)
-                fields[22] = _cm_to_mm_str(hinge_z)
+            # Field 22: hinge Z coordinate (cm -> mm).
+            if ctx.hinge_heights:
+                fields[22] = _cm_to_mm_str(self._resolve_z_cm(hinge_macro, family_code))
 
         # Fields 23..32: Machining 1..10.
         if is_roughing:
@@ -228,7 +219,6 @@ class EssepigiDriver(BaseMachineDriver):
         assigned_names: set[str] = set()
         unassigned_macros: list[str] = []
 
-        # Pass 1: macros with an explicit slot in JSON.
         for cmf, gc in customizer_entries:
             if self._is_hardware_role_macro(cmf, ctx):
                 continue
@@ -266,7 +256,6 @@ class EssepigiDriver(BaseMachineDriver):
             fields[field_idx] = _fmt(fname)
             assigned_names.add(fname)
 
-        # Pass 2: macros without an explicit slot -> first free slot in 2..6.
         for fname in unassigned_macros:
             if fname in assigned_names:
                 continue
@@ -286,58 +275,12 @@ class EssepigiDriver(BaseMachineDriver):
                 )
 
     def _resolve_z_cm(self, macro: Any, family_code: str) -> float | None:
-        """
-        Resolves the Z coordinate (in cm) for Essepigi from:
-          1. macro.params['machine_parameters']['ESSEPIGI']['z']
-          2. Fallback to standard get_param(self.code, 'z', family_code=family_code)
-
-        Supports both scalar values and reverse family maps:
-            {"0.4": ["f04", "f08"], "1.2": ["f03", "f07"]}
-        """
+        """Resolves the Z coordinate (in cm) via the unified MachineParamsMixin hierarchy."""
         if not macro:
             return None
-
-        raw_z: Any = None
-        params = getattr(macro, 'params', None)
-        if isinstance(params, dict):
-            machine_params = params.get('machine_parameters')
-            if isinstance(machine_params, dict):
-                target = self.code.strip().upper()
-                machine_cfg = next(
-                    (
-                        v for k, v in machine_params.items()
-                        if isinstance(k, str) and k.strip().upper() == target and isinstance(v, dict)
-                    ),
-                    None,
-                )
-                if isinstance(machine_cfg, dict) and 'z' in machine_cfg:
-                    raw_z = machine_cfg['z']
-
-        if raw_z is None:
-            raw_z = self._get_param(macro, 'z', family_code=family_code)
-
-        if isinstance(raw_z, dict):
-            fam_target = (family_code or '').strip().upper()
-            if not fam_target:
-                return None
-            for z_key, families in raw_z.items():
-                if isinstance(families, str):
-                    fam_list = [families]
-                elif isinstance(families, (list, tuple, set)):
-                    fam_list = list(families)
-                else:
-                    continue
-
-                if any(str(f).strip().upper() == fam_target for f in fam_list):
-                    try:
-                        return float(str(z_key).strip())
-                    except (ValueError, TypeError):
-                        return None
-            return None
-
+        raw_z = self._get_param(macro, 'z', family_code=family_code)
         if raw_z in (None, ''):
             return None
-
         try:
             return float(str(raw_z).strip())
         except (ValueError, TypeError):
