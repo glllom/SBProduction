@@ -173,18 +173,21 @@ class BaseMachineDriver(ABC):
 
     @staticmethod
     def _collect_door_conditions(ctx: MachineContext) -> list[str]:
-        """Collects all active condition keys for modifiers: door state, paint, handle traits."""
+        """Collects all active condition keys for modifiers: door state, paint, lock mode, handle traits."""
         conditions: list[str] = []
         if ctx.state and hasattr(ctx.state, 'get_active_conditions'):
             conditions.extend(ctx.state.get_active_conditions())
         if ctx.draft.get('is_paint'):
             conditions.append('paint')
+        lock_mode = str(getattr(ctx.state, 'lock_mode', '') or '').strip() if ctx.state else ''
+        if lock_mode:
+            conditions.append(f'lock_mode:{lock_mode}')
         handle_hw = ctx.macros.get('handle')
         if handle_hw and hasattr(handle_hw, 'get_traits'):
             for trait in handle_hw.get_traits():
                 conditions.append(f'handle:{trait}')
         return list(dict.fromkeys(c.strip().lower() for c in conditions if str(c or '').strip()))
-
+    
     @staticmethod
     def _match_dict_key(mapping: dict[str, Any], value: str) -> tuple[bool, Any]:
         if value in mapping:
