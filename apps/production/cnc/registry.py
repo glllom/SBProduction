@@ -47,13 +47,11 @@ class MachineContext:
     hinge_heights: list[float] = field(default_factory=list)
     engraving_data: dict[str, Any] = field(default_factory=dict)
 
-    # Full access to order data and reference caches without modifying core.
-    spec: Any = None  # ProductionSpec
-    draft: dict[str, Any] = field(default_factory=dict)  # DoorLabel fields
-    macros: dict[str, Any] = field(
-        default_factory=dict)  # Resolved macros/hardware: lock, hinge, handle, front, perimeter
-    state: Any = None  # ItemRuntimeState
-    cache: Any = None  # OrderReferenceCache (0 SQL queries, access to Hardware.properties, CustomizerProductionData, etc.)
+    spec: Any = None
+    draft: dict[str, Any] = field(default_factory=dict)
+    macros: dict[str, Any] = field(default_factory=dict)
+    state: Any = None
+    cache: Any = None
 
 
 class BaseMachineDriver(ABC):
@@ -66,6 +64,7 @@ class BaseMachineDriver(ABC):
 
     code: ClassVar[str] = ''
     label: ClassVar[str] = ''
+    fallback_machine: ClassVar[str] = ''
     supports_library: ClassVar[bool] = False
 
     @abstractmethod
@@ -74,24 +73,39 @@ class BaseMachineDriver(ABC):
         raise NotImplementedError
 
     def generate_files(self, order: Any, specs: list[Any]) -> dict[str, bytes]:
-        """Optional CNC control file generator returning {relative_path: content_bytes}."""
         _ = (order, specs)
         return {}
 
     def build_library(self, scope: LibraryBuildScope) -> Iterator[tuple[str, bytes]]:
-        """Optional streaming generator yielding (relative_path, content_bytes) for machine libraries."""
         raise NotImplementedError(
             f"CNC driver '{self.code}' does not implement library generation (build_library)."
         )
 
+    # ------------------------------------------------------------------
+    # Unified config readers
+    # ------------------------------------------------------------------
+
+    def _get_config(self, obj: Any, family_code: str = '') -> dict[str, Any]:
+        if not obj or not hasattr(obj, 'get_effective_config'):
+            return {}
+        return obj.get_effective_config(
+            machine=self.code,
+            family_code=family_code,
+            fallback_machine=self.fallback_machine,
+        )
+
     def _get_param(self, obj: Any, key: str, family_code: str = '', default: Any = None) -> Any:
-        """Reads a parameter from obj.params via MachineParamsMixin (overridden in Accord)."""
         if not obj or not hasattr(obj, 'get_param'):
             return default
-        return obj.get_param(self.code, key, family_code=family_code, default=default)
+        return obj.get_param(
+            self.code,
+            key,
+            family_code=family_code,
+            default=default,
+            fallback_machine=self.fallback_machine,
+        )
 
     def _get_macro_name(self, obj: Any, family_code: str = '') -> str:
-        """Returns the macro name/code from JSON key 'name', falling back to obj.file_name."""
         if not obj:
             return ''
         val = self._get_param(obj, 'name', family_code=family_code)
@@ -100,12 +114,14 @@ class BaseMachineDriver(ABC):
         return str(val).strip()
 
     def _is_macro_enabled(self, obj: Any, family_code: str = '') -> bool:
-        """Checks whether a macro is enabled for this machine (disabled via {'enabled': false})."""
         return self._get_param(obj, 'enabled', family_code=family_code, default=True) is not False
+
+    def _get_target(self, cmf: Any, family_code: str = '') -> str:
+        return str(self._get_param(cmf, 'target', family_code=family_code, default='self') or 'self').strip().lower()
 
     @staticmethod
     def _is_hardware_role_macro(cmf: Any, ctx: MachineContext) -> bool:
-        """Returns True if this macro drives the lock or hinge slot rather than an auxiliary machining op."""
+        """Returns True if this macro drives the lock or hinge slot rather than an auxiliary op."""
         lock_macro = ctx.macros.get('lock')
         hinge_macro = ctx.macros.get('hinge')
         if (lock_macro and cmf.id == lock_macro.id) or (hinge_macro and cmf.id == hinge_macro.id):
@@ -116,10 +132,7 @@ class BaseMachineDriver(ABC):
 
     @staticmethod
     def _collect_customizer_entries(ctx: MachineContext) -> list[tuple[Any, Any]]:
-        """
-        Returns pairs of (CustomizerProductionData, OrderItemsGroupCustomizer | None).
-        Group customizers come first to preserve their par1..par5 values when also required by the model.
-        """
+        """Returns pairs of (CustomizerProductionData, OrderItemsGroupCustomizer | None)."""
         state = ctx.state
         if not state:
             return []
@@ -159,8 +172,24 @@ class BaseMachineDriver(ABC):
         return pairs
 
     @staticmethod
+    def _collect_door_conditions(ctx: MachineContext) -> list[str]:
+        """Collects all active condition keys for modifiers: door state, paint, lock mode, handle traits."""
+        conditions: list[str] = []
+        if ctx.state and hasattr(ctx.state, 'get_active_conditions'):
+            conditions.extend(ctx.state.get_active_conditions())
+        if ctx.draft.get('is_paint'):
+            conditions.append('paint')
+        lock_mode = str(getattr(ctx.state, 'lock_mode', '') or '').strip() if ctx.state else ''
+        if lock_mode:
+            conditions.append(f'lock_mode:{lock_mode}')
+        handle_hw = ctx.macros.get('handle')
+        if handle_hw and hasattr(handle_hw, 'get_traits'):
+            for trait in handle_hw.get_traits():
+                conditions.append(f'handle:{trait}')
+        return list(dict.fromkeys(c.strip().lower() for c in conditions if str(c or '').strip()))
+    
+    @staticmethod
     def _match_dict_key(mapping: dict[str, Any], value: str) -> tuple[bool, Any]:
-        """Finds a key in mapping using exact match first, then case-insensitive fallback."""
         if value in mapping:
             return True, mapping[value]
         target = value.strip().upper()
@@ -219,92 +248,118 @@ class BaseMachineDriver(ABC):
 
         return canonical
 
-    def _collect_lock_modifiers(
+    # ------------------------------------------------------------------
+    # Unified Effect resolution (by_param + modifiers)
+    # ------------------------------------------------------------------
+
+    def _resolve_effects(
             self,
+            ctx: MachineContext,
+            cmf: Any,
+            gc: Any,
+            family_code: str = '',
+            require_param: bool = False,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """
+        Evaluates by_param (default order=10) and modifiers (default order=50) from the
+        merged config. Returns (ordered_effects, has_dynamic_param).
+        """
+        cfg = self._get_config(cmf, family_code=family_code)
+        collected: list[tuple[int, int, dict[str, Any]]] = []
+        seq = 0
+        has_dynamic = False
+
+        # 1. by_param
+        by_param = cfg.get('by_param')
+        if isinstance(by_param, dict) and by_param:
+            has_dynamic = True
+            for par_name, mapping in by_param.items():
+                val_str = self._get_dropdown_param_value(
+                    ctx, cmf, gc, par_name, required=require_param,
+                )
+                if not val_str:
+                    continue
+                if mapping == 'raw':
+                    collected.append((10, seq, {'value': val_str}))
+                    seq += 1
+                elif isinstance(mapping, dict):
+                    found, matched = self._match_dict_key(mapping, val_str)
+                    if found and isinstance(matched, dict):
+                        order = int(matched['order']) if matched.get('order') is not None else 10
+                        collected.append((order, seq, matched))
+                        seq += 1
+
+        # 2. modifiers
+        mods = cfg.get('modifiers')
+        if isinstance(mods, dict) and mods:
+            conditions = self._collect_door_conditions(ctx)
+            for cond in conditions:
+                found, matched = self._match_dict_key(mods, cond)
+                if not found:
+                    continue
+                if isinstance(matched, dict):
+                    order = int(matched['order']) if matched.get('order') is not None else 50
+                    collected.append((order, seq, matched))
+                    seq += 1
+                elif isinstance(matched, str) and matched.strip():
+                    collected.append((50, seq, {'label': matched.strip()}))
+                    seq += 1
+
+        collected.sort(key=lambda item: (item[0], item[1]))
+        return [eff for _, _, eff in collected], has_dynamic
+
+    # ------------------------------------------------------------------
+    # Target modifiers (lock / hinge)
+    # ------------------------------------------------------------------
+
+    def _collect_target_modifiers(
+            self,
+            target: str,
             ctx: MachineContext,
             customizer_entries: list[tuple[Any, Any]],
             family_code: str = '',
     ) -> tuple[list[str], list[str]]:
         """
-        Collects ordered lock modifiers (macro_suffixes, label_suffixes) from:
-          1. lock_macro.params['lock_suffix_by_handle'] matched against handle physical traits (order=5)
-          2. customizer lock_suffix_by_param (order=10)
-          3. customizer lock_suffix (order=50)
+        Collects ordered (macro_suffixes, label_suffixes) for 'lock' or 'hinge' from:
+          - the target macro itself (by_param + modifiers)
+          - any active customizer with target == target (static suffix/label + by_param + modifiers)
         """
-        collected: list[tuple[int, int, str, str]] = []  # (order, seq, macro_suffix, label_suffix)
-        seq = 0
-
-        def _append_modifier(raw_cfg: Any, default_order: int, fallback_label: str = '') -> None:
-            nonlocal seq
-            if isinstance(raw_cfg, dict):
-                sfx = str(raw_cfg.get('suffix') or '').strip()
-                lbl = str(
-                    raw_cfg.get('label')
-                    or raw_cfg.get('label_suffix')
-                    or raw_cfg.get('verbose_name')
-                    or fallback_label
-                    or ''
-                ).strip()
-                raw_order = raw_cfg.get('order')
-                order = int(raw_order) if raw_order is not None else default_order
-            elif raw_cfg not in (None, ''):
-                sfx = str(raw_cfg).strip()
-                lbl = str(fallback_label or '').strip()
-                order = default_order
-            elif fallback_label:
-                sfx = ''
-                lbl = str(fallback_label).strip()
-                order = default_order
-            else:
-                return
-
-            if sfx or lbl:
-                collected.append((order, seq, sfx, lbl))
-                seq += 1
-
-        # 1. Handle physical traits matched against lock_macro.params['lock_suffix_by_handle'].
-        lock_macro = ctx.macros.get('lock')
-        handle_hw = ctx.macros.get('handle')
-        if lock_macro and handle_hw and self._is_macro_enabled(lock_macro, family_code=family_code):
-            by_handle = self._get_param(lock_macro, 'lock_suffix_by_handle', family_code=family_code)
-            if isinstance(by_handle, dict):
-                traits = handle_hw.get_traits() if hasattr(handle_hw, 'get_traits') else []
-                for trait in traits:
-                    found, matched = self._match_dict_key(by_handle, trait)
-                    if found:
-                        _append_modifier(matched, default_order=5)
-
-        # 2. Modifiers from active customizers (plus BOM lock_macro if not already in entries).
+        target_macro = ctx.macros.get(target)
         entries_to_scan = list(customizer_entries)
-        if lock_macro and all(cmf.id != lock_macro.id for cmf, _ in entries_to_scan):
-            entries_to_scan.insert(0, (lock_macro, None))
+        if target_macro and all(cmf.id != target_macro.id for cmf, _ in entries_to_scan):
+            entries_to_scan.insert(0, (target_macro, None))
+
+        collected: list[tuple[int, int, str, str]] = []
+        seq = 0
 
         for cmf, gc in entries_to_scan:
             if not self._is_macro_enabled(cmf, family_code=family_code):
                 continue
 
-            default_order = self._get_param(cmf, 'lock_suffix_order', family_code=family_code)
+            is_own_macro = bool(target_macro and cmf.id == target_macro.id)
+            is_targeting = self._get_target(cmf, family_code=family_code) == target
+            if not is_own_macro and not is_targeting:
+                continue
 
-            by_param = self._get_param(cmf, 'lock_suffix_by_param', family_code=family_code)
-            if isinstance(by_param, dict):
-                param_base_order = int(default_order) if default_order is not None else 10
-                for par_name, options_map in by_param.items():
-                    if not isinstance(options_map, dict):
-                        continue
-                    val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=False)
-                    if not val_str:
-                        continue
-                    found, matched = self._match_dict_key(options_map, val_str)
-                    if found:
-                        _append_modifier(matched, param_base_order)
+            cfg = self._get_config(cmf, family_code=family_code)
 
-            raw_suffix = self._get_param(cmf, 'lock_suffix', family_code=family_code)
-            raw_label = self._get_param(cmf, 'lock_label_suffix', family_code=family_code, default='')
-            _append_modifier(
-                raw_suffix,
-                int(default_order) if default_order is not None else 50,
-                fallback_label=raw_label,
-            )
+            # Static suffix/label on external targeting customizer (e.g. target: "lock")
+            if is_targeting and not is_own_macro:
+                static_sfx = str(cfg.get('suffix') or '').strip()
+                static_lbl = str(cfg.get('label') or '').strip()
+                if static_sfx or static_lbl:
+                    order = int(cfg['order']) if cfg.get('order') is not None else 50
+                    collected.append((order, seq, static_sfx, static_lbl))
+                    seq += 1
+
+            effects, _ = self._resolve_effects(ctx, cmf, gc, family_code=family_code, require_param=False)
+            for eff in effects:
+                sfx = str(eff.get('suffix') or '').strip()
+                lbl = str(eff.get('label') or '').strip()
+                if sfx or lbl:
+                    order = int(eff['order']) if eff.get('order') is not None else 50
+                    collected.append((order, seq, sfx, lbl))
+                    seq += 1
 
         collected.sort(key=lambda item: (item[0], item[1]))
 
@@ -329,14 +384,25 @@ class BaseMachineDriver(ABC):
             customizer_entries: list[tuple[Any, Any]],
             family_code: str = '',
     ) -> str:
-        """Builds the final lock macro name: base name + ordered suffixes."""
         lock_macro = ctx.macros.get('lock')
         base_name = self._get_macro_name(lock_macro, family_code=family_code) if lock_macro else ''
         if not base_name:
             return ''
+        suffixes, _ = self._collect_target_modifiers('lock', ctx, customizer_entries, family_code=family_code)
+        return base_name + ''.join(suffixes)
 
-        macro_suffixes, _ = self._collect_lock_modifiers(ctx, customizer_entries, family_code=family_code)
-        return base_name + ''.join(macro_suffixes)
+    def resolve_hinge_macro_name(
+            self,
+            ctx: MachineContext,
+            customizer_entries: list[tuple[Any, Any]],
+            family_code: str = '',
+    ) -> str:
+        hinge_macro = ctx.macros.get('hinge')
+        base_name = self._get_macro_name(hinge_macro, family_code=family_code) if hinge_macro else ''
+        if not base_name:
+            return ''
+        suffixes, _ = self._collect_target_modifiers('hinge', ctx, customizer_entries, family_code=family_code)
+        return base_name + ''.join(suffixes)
 
     def resolve_lock_label_suffixes(
             self,
@@ -344,7 +410,6 @@ class BaseMachineDriver(ABC):
             customizer_entries: list[tuple[Any, Any]] | None = None,
             family_code: str = '',
     ) -> list[str]:
-        """Returns the ordered list of text additions appended to lock_name on the printed label."""
         if not ctx.macros.get('lock'):
             return []
         entries = (
@@ -352,73 +417,12 @@ class BaseMachineDriver(ABC):
             if customizer_entries is not None
             else self._collect_customizer_entries(ctx)
         )
-        _, label_suffixes = self._collect_lock_modifiers(ctx, entries, family_code=family_code)
+        _, label_suffixes = self._collect_target_modifiers('lock', ctx, entries, family_code=family_code)
         return label_suffixes
 
-    def resolve_customizer_value(
-            self,
-            ctx: MachineContext,
-            cmf: Any,
-            gc: Any,
-            family_code: str = '',
-    ) -> tuple[str | None, bool]:
-        """
-        Computes a customizer value from JSON params:
-          1. param_map: {'par1': {'200': '1'}, ...} -> concatenated code (e.g. '1122')
-          2. value_params: 'par1' or ['par1', 'par2'] -> direct dropdown key substitution (e.g. '25')
-          3. value: explicit static value in JSON
-        Returns (value_or_None, is_dynamic).
-        """
-        cust = getattr(cmf, 'customizer', None)
-        cust_label = getattr(cust, 'name', None) or getattr(cmf, 'file_name', '') or str(cmf)
-
-        # 1. Mapped parameters concatenated into one code.
-        param_map = self._get_param(cmf, 'param_map', family_code=family_code)
-        if isinstance(param_map, dict) and param_map:
-            chunks: list[str] = []
-            for par_name, mapping in param_map.items():
-                val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=True)
-                if val_str is None:
-                    return None, True
-
-                if mapping in ('raw', True) or (isinstance(mapping, dict) and not mapping):
-                    chunks.append(val_str)
-                elif isinstance(mapping, dict):
-                    found, mapped = self._match_dict_key(mapping, val_str)
-                    if not found or mapped in (None, ''):
-                        if ctx.state:
-                            ctx.state.add_error(
-                                f"{self.code}: חסר קוד CNC עבור {par_name}='{val_str}' ב-'{cust_label}'"
-                            )
-                        return None, True
-                    chunks.append(str(mapped).strip())
-                else:
-                    if ctx.state:
-                        ctx.state.add_error(
-                            f"{self.code}: הגדרה לא תקינה ב-param_map.{par_name} עבור '{cust_label}'"
-                        )
-                    return None, True
-
-            return ''.join(chunks), True
-
-        # 2. Direct dropdown parameter values (e.g. tris -> 25).
-        value_params = self._get_param(cmf, 'value_params', family_code=family_code)
-        if value_params:
-            params_list = [value_params] if isinstance(value_params, str) else list(value_params)
-            chunks = []
-            for par_name in params_list:
-                val_str = self._get_dropdown_param_value(ctx, cmf, gc, par_name, required=True)
-                if val_str is None:
-                    return None, True
-                chunks.append(val_str)
-            return ''.join(chunks), True
-
-        # 3. Static JSON value.
-        static_val = self._get_param(cmf, 'value', family_code=family_code)
-        if static_val not in (None, ''):
-            return str(static_val).strip(), False
-
-        return None, False
+    # ------------------------------------------------------------------
+    # Auxiliary customizer resolution (target == 'self')
+    # ------------------------------------------------------------------
 
     def resolve_customizer_macro_name(
             self,
@@ -427,15 +431,24 @@ class BaseMachineDriver(ABC):
             gc: Any,
             family_code: str = '',
     ) -> str:
-        """
-        Builds the final customizer macro name (for Essepigi and similar machines):
-          - supports {par1}..{par5} and {value} placeholders in the macro template;
-          - appends dynamic param_map / value_params value when no placeholders are present.
-        """
+        """Builds the final macro name for Essepigi (and similar slot-based machines)."""
         if not self._is_macro_enabled(cmf, family_code=family_code):
             return ''
+        if self._get_target(cmf, family_code=family_code) != 'self':
+            return ''
 
-        template = self._get_macro_name(cmf, family_code=family_code)
+        cfg = self._get_config(cmf, family_code=family_code)
+        effects, has_dynamic = self._resolve_effects(ctx, cmf, gc, family_code=family_code, require_param=True)
+
+        # Effect 'name' overrides the base template completely.
+        override_names = [str(e['name']).strip() for e in effects if e.get('name')]
+        template = override_names[-1] if override_names else self._get_macro_name(cmf, family_code=family_code)
+
+        dyn_values = [str(e['value']).strip() for e in effects if e.get('value') not in (None, '')]
+        dyn_val = ''.join(dyn_values)
+        static_val = str(cfg.get('value') or '').strip()
+        effective_val = dyn_val or static_val
+
         if not template:
             return ''
 
@@ -444,11 +457,9 @@ class BaseMachineDriver(ABC):
         if tokens:
             replacements: dict[str, str] = {}
             if 'value' in tokens:
-                dyn_val, _ = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
-                if not dyn_val:
+                if not effective_val:
                     return ''
-                replacements['value'] = dyn_val
-
+                replacements['value'] = effective_val
             for token in tokens:
                 if token == 'value' or token in replacements:
                     continue
@@ -456,27 +467,107 @@ class BaseMachineDriver(ABC):
                 if val_str is None:
                     return ''
                 replacements[token] = val_str
-
             result = _PLACEHOLDER_RE.sub(lambda m: replacements[m.group(1)], template)
-        else:
-            dyn_val, has_dynamic = self.resolve_customizer_value(ctx, cmf, gc, family_code=family_code)
-            if has_dynamic:
-                if not dyn_val:
-                    return ''
-                result = f'{template}{dyn_val}'
+        elif has_dynamic and not override_names:
+            if not dyn_val:
+                return ''
+            result = f'{template}{dyn_val}'
+        elif static_val and not override_names:
+            result = f'{template}{static_val}'
 
-        if result and ctx.state and hasattr(cmf, 'resolve_modifiers'):
-            conditions = ctx.state.get_active_conditions()
-            if conditions:
-                macro_suffixes, _ = cmf.resolve_modifiers(
-                    conditions,
-                    machine=self.code,
-                    family_code=family_code,
-                )
-                if macro_suffixes:
-                    result += ''.join(macro_suffixes)
+        # Append static + effect suffixes.
+        suffixes: list[str] = []
+        if cfg.get('suffix'):
+            suffixes.append(str(cfg['suffix']).strip())
+        for eff in effects:
+            if eff.get('suffix'):
+                sfx = str(eff['suffix']).strip()
+                if sfx not in suffixes:
+                    suffixes.append(sfx)
+        if suffixes:
+            result += ''.join(suffixes)
 
         return result
+
+    def resolve_customizer_kv(
+            self,
+            ctx: MachineContext,
+            cmf: Any,
+            gc: Any,
+            family_code: str = '',
+    ) -> tuple[str, str] | None:
+        """Builds a (key, value) pair for Accord QR payloads."""
+        if not self._is_macro_enabled(cmf, family_code=family_code):
+            return None
+        if self._get_target(cmf, family_code=family_code) != 'self':
+            return None
+
+        cfg = self._get_config(cmf, family_code=family_code)
+        effects, has_dynamic = self._resolve_effects(ctx, cmf, gc, family_code=family_code, require_param=True)
+
+        override_names = [str(e['name']).strip() for e in effects if e.get('name')]
+        key = override_names[-1] if override_names else self._get_macro_name(cmf, family_code=family_code)
+        if not key:
+            return None
+
+        if any(ch.isspace() or ch == '=' for ch in key):
+            if ctx.state:
+                ctx.state.add_error(f"{self.code}: שם פרמטר לא תקין '{key}' (רווחים ו-'=' אסורים)")
+            return None
+
+        dyn_values = [str(e['value']).strip() for e in effects if e.get('value') not in (None, '')]
+        if dyn_values:
+            val_str = ''.join(dyn_values)
+        elif has_dynamic and not override_names:
+            return None
+        else:
+            static_val = cfg.get('value')
+            val_str = str(static_val).strip() if static_val not in (None, '') else '1'
+
+        if any(ch.isspace() for ch in val_str):
+            if ctx.state:
+                ctx.state.add_error(f"{self.code}: הערך '{val_str}' עבור '{key}' מכיל רווחים")
+            return None
+
+        return key, val_str
+
+    def resolve_customizer_label(
+            self,
+            ctx: MachineContext,
+            cmf: Any,
+            gc: Any,
+            family_code: str = '',
+    ) -> str | None:
+        """
+        Resolves customizer label text for DoorLabel.addons_summary:
+          1. label_override in active effect -> exact string
+          2. label in active effects -> "<base_label> <effect labels>"
+          3. None -> caller uses default format
+        """
+        cfg = self._get_config(cmf, family_code=family_code)
+        effects, _ = self._resolve_effects(ctx, cmf, gc, family_code=family_code, require_param=False)
+
+        overrides = [str(e['label_override']).strip() for e in effects if e.get('label_override')]
+        if overrides:
+            return overrides[-1]
+
+        effect_labels: list[str] = []
+        for eff in effects:
+            lbl = str(eff.get('label') or '').strip()
+            if lbl and lbl not in effect_labels:
+                effect_labels.append(lbl)
+
+        if not effect_labels:
+            return None
+
+        cust = getattr(cmf, 'customizer', None)
+        base_label = (
+                str(cfg.get('label') or '').strip()
+                or str(getattr(cmf, 'label_name', '') or '').strip()
+                or str(getattr(cust, 'name', '') or '').strip()
+        )
+        suffix_text = ' '.join(effect_labels)
+        return f'{base_label} {suffix_text}'.strip() if base_label else suffix_text
 
 
 class MachineRegistry:
@@ -486,12 +577,10 @@ class MachineRegistry:
 
     @classmethod
     def ensure_discovered(cls) -> None:
-        """Ensures all driver modules inside apps.production.cnc are imported."""
         autodiscover_package('apps.production.cnc')
 
     @classmethod
     def register(cls, code: str, label: str, driver_cls: type[TDriver]) -> type[TDriver]:
-        """Registers a CNC driver class under a unique normalized code."""
         normalized_code = code.strip().upper()
         if not normalized_code:
             raise ValueError('CNC machine driver code cannot be empty.')
@@ -503,7 +592,6 @@ class MachineRegistry:
 
     @classmethod
     def get(cls, code: str | None, fallback: str = 'ACCORD_STD') -> BaseMachineDriver:
-        """Returns the registered driver by code, falling back safely if missing."""
         cls.ensure_discovered()
         key = (code or '').strip().upper()
         if key in cls._drivers:
@@ -514,20 +602,17 @@ class MachineRegistry:
 
     @classmethod
     def get_or_none(cls, code: str | None) -> BaseMachineDriver | None:
-        """Returns the driver by code or None if not registered."""
         cls.ensure_discovered()
         key = (code or '').strip().upper()
         return cls._drivers.get(key)
 
     @classmethod
     def all_drivers(cls) -> list[BaseMachineDriver]:
-        """Returns all registered drivers in registration order."""
         cls.ensure_discovered()
         return list(cls._drivers.values())
 
     @classmethod
     def choices(cls, include_empty: bool = True, empty_label: str = 'ללא שיוך למכונה') -> list[tuple[str, str]]:
-        """Returns (code, label) tuples for admin dropdowns without requiring migrations."""
         cls.ensure_discovered()
         items = [(drv.code, drv.label) for drv in cls._drivers.values()]
         if include_empty:
@@ -536,19 +621,15 @@ class MachineRegistry:
 
     @classmethod
     def library_drivers(cls) -> list[BaseMachineDriver]:
-        """Returns only drivers that support macro library generation."""
         cls.ensure_discovered()
         return [drv for drv in cls._drivers.values() if drv.supports_library]
 
     @classmethod
     def library_choices(cls) -> list[tuple[str, str]]:
-        """Returns (code, label) tuples for the CNC library builder UI."""
         return [(drv.code, drv.label) for drv in cls.library_drivers()]
 
 
 def register_machine(code: str, label: str) -> Callable[[type[TDriver]], type[TDriver]]:
-    """Decorator registering a BaseMachineDriver subclass in MachineRegistry."""
-
     def _decorator(driver_cls: type[TDriver]) -> type[TDriver]:
         return MachineRegistry.register(code=code, label=label, driver_cls=driver_cls)
 

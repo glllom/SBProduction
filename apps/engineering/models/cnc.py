@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -10,6 +11,41 @@ from django.db import models
 _PLACEHOLDER_RE = re.compile(r'\{(par[1-5]|value)\}')
 _PAR_NAME_RE = re.compile(r'^par([1-5])$')
 
+_VALID_TARGETS = frozenset(('self', 'lock', 'hinge'))
+_EFFECT_KEYS = frozenset(('name', 'value', 'suffix', 'label', 'label_override', 'order'))
+_MERGE_DICT_KEYS = frozenset(('by_param', 'modifiers', 'flags'))
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merges two config dicts; nested dicts are merged recursively, scalars are replaced."""
+    result = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = copy.deepcopy(v)
+    return result
+
+
+def _strip_structural_keys(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in cfg.items() if k not in ('machines', 'by_family')}
+
+
+def _find_section(mapping: dict[str, Any], target: str) -> dict[str, Any] | None:
+    """Case-insensitive dict lookup; supports comma-separated keys (e.g. 'f03,f07')."""
+    if not isinstance(mapping, dict) or not target:
+        return None
+    if target in mapping and isinstance(mapping[target], dict):
+        return mapping[target]
+    target_up = target.strip().upper()
+    for k, v in mapping.items():
+        if not isinstance(k, str) or not isinstance(v, dict):
+            continue
+        tokens = [t.strip().upper() for t in k.split(',') if t.strip()]
+        if target_up in tokens:
+            return v
+    return None
+
 
 class MachineParamsMixin(models.Model):
     """Shared machine-dependent JSON parameters mixin for all production data tables."""
@@ -18,21 +54,59 @@ class MachineParamsMixin(models.Model):
         default=dict,
         blank=True,
         verbose_name='פרמטרים למכונות (JSON)',
-        help_text='לדוגמה: {"modifiers": {"outward": {"label": "פתיחה החוצה", "suffix": "_out"}}, "machine_parameters": {"ESSEPIGI": {"z": {"0.4": ["f04"]}}}}',
+        help_text=(
+            'מבנה אחיד: {"label": "...", "by_param": {"par1": {...}}, '
+            '"modifiers": {"outward": {"suffix": "_out", "label": "החוצה"}}, '
+            '"machines": {"ESSEPIGI": {"slot": 2, "z": 0.4}, "ACCORD_STD": {"name": "..."}}}'
+        ),
     )
 
     class Meta:
         abstract = True
 
-    @staticmethod
-    def _find_section(mapping: dict[str, Any], target: str) -> dict[str, Any] | None:
-        if target in mapping and isinstance(mapping[target], dict):
-            return mapping[target]
-        target_up = target.upper()
-        for k, v in mapping.items():
-            if isinstance(k, str) and k.strip().upper() == target_up and isinstance(v, dict):
-                return v
-        return None
+    def get_effective_config(
+            self,
+            machine: str = '',
+            family_code: str = '',
+            fallback_machine: str = '',
+    ) -> dict[str, Any]:
+        """
+        Resolves and merges config layers from general to specific:
+          1. root params
+          2. root.by_family[family_code]
+          3. machines[fallback_machine] (+ its by_family[family_code])
+          4. machines[machine] (+ its by_family[family_code])
+        """
+        data = self.params if isinstance(self.params, dict) else {}
+        fam_key = (family_code or '').strip()
+
+        merged = _strip_structural_keys(data)
+        if fam_key:
+            fam_cfg = _find_section(data.get('by_family'), fam_key)
+            if fam_cfg:
+                merged = _deep_merge(merged, _strip_structural_keys(fam_cfg))
+
+        machines_map = data.get('machines')
+        if isinstance(machines_map, dict):
+            machine_chain: list[str] = []
+            fb = (fallback_machine or '').strip().upper()
+            mc = (machine or '').strip().upper()
+            if fb and fb != mc:
+                machine_chain.append(fb)
+            if mc:
+                machine_chain.append(mc)
+
+            for m_key in machine_chain:
+                m_cfg = _find_section(machines_map, m_key)
+                if not m_cfg:
+                    continue
+                merged = _deep_merge(merged, _strip_structural_keys(m_cfg))
+                if fam_key:
+                    m_fam_cfg = _find_section(m_cfg.get('by_family'), fam_key)
+                    if m_fam_cfg:
+                        merged = _deep_merge(merged, _strip_structural_keys(m_fam_cfg))
+
+        return merged
 
     def get_param(
             self,
@@ -40,62 +114,43 @@ class MachineParamsMixin(models.Model):
             key: str,
             family_code: str = '',
             default: Any = None,
+            fallback_machine: str = '',
     ) -> Any:
-        """
-        Resolves a parameter from params by priority:
-          1. params["machine_parameters"][MACHINE]["by_family"][family_code][key]
-          2. params["machine_parameters"][MACHINE][key]
-          3. params[MACHINE]["by_family"][family_code][key]
-          4. params[MACHINE][key]
-          5. params["by_family"][family_code][key]
-          6. params[key]
-          7. default
-        """
-        data = self.params if isinstance(self.params, dict) else {}
-        machine_key = (machine or '').strip().upper()
-        fam_key = (family_code or '').strip()
+        """Reads a single key from the merged effective config."""
+        cfg = self.get_effective_config(
+            machine=machine,
+            family_code=family_code,
+            fallback_machine=fallback_machine,
+        )
+        val = cfg.get(key)
+        return default if val is None else val
 
-        def _extract_from_cfg(cfg: dict[str, Any]) -> Any:
-            if fam_key:
-                by_family = cfg.get('by_family')
-                if isinstance(by_family, dict):
-                    fam_cfg = self._find_section(by_family, fam_key)
-                    if isinstance(fam_cfg, dict) and key in fam_cfg and fam_cfg[key] is not None:
-                        return fam_cfg[key]
-            if key in cfg and cfg[key] is not None:
-                return cfg[key]
-            return None
-
-        if machine_key:
-            mp = data.get('machine_parameters')
-            if isinstance(mp, dict):
-                mp_cfg = self._find_section(mp, machine_key)
-                if mp_cfg is not None:
-                    val = _extract_from_cfg(mp_cfg)
-                    if val is not None:
-                        return val
-
-            direct_cfg = self._find_section(data, machine_key)
-            if direct_cfg is not None:
-                val = _extract_from_cfg(direct_cfg)
-                if val is not None:
-                    return val
-
-        if fam_key:
-            root_by_family = data.get('by_family')
-            if isinstance(root_by_family, dict):
-                fam_cfg = self._find_section(root_by_family, fam_key)
-                if isinstance(fam_cfg, dict) and key in fam_cfg and fam_cfg[key] is not None:
-                    return fam_cfg[key]
-
-        if key in data and data[key] is not None:
-            return data[key]
-
+    def get_flag(
+            self,
+            key: str,
+            machine: str = '',
+            family_code: str = '',
+            default: bool = False,
+    ) -> bool:
+        """Reads a boolean engine flag from params['flags']."""
+        flags = self.get_param(machine, 'flags', family_code=family_code, default={})
+        if isinstance(flags, dict) and key in flags:
+            return bool(flags[key])
         return default
 
-    def get_macro_name(self, machine: str, family_code: str = '') -> str:
+    def get_macro_name(
+            self,
+            machine: str,
+            family_code: str = '',
+            fallback_machine: str = '',
+    ) -> str:
         """Returns the macro name/code from JSON key 'name', falling back to file_name."""
-        val = self.get_param(machine, 'name', family_code=family_code)
+        val = self.get_param(
+            machine,
+            'name',
+            family_code=family_code,
+            fallback_machine=fallback_machine,
+        )
         if val is None or val == '':
             val = getattr(self, 'file_name', '') or ''
         return str(val).strip()
@@ -105,12 +160,18 @@ class MachineParamsMixin(models.Model):
             conditions: Iterable[str],
             machine: str = '',
             family_code: str = '',
+            fallback_machine: str = '',
     ) -> tuple[list[str], list[str]]:
         """
-        Resolves ordered (macro_suffixes, label_suffixes) from params['modifiers']
-        for the given active conditions (e.g. ['outward', 'double_door']).
+        Resolves ordered (macro_suffixes, label_suffixes) from merged params['modifiers']
+        for the given active conditions (e.g. ['outward', 'double_door', 'paint']).
         """
-        mods = self.get_param(machine, 'modifiers', family_code=family_code)
+        mods = self.get_param(
+            machine,
+            'modifiers',
+            family_code=family_code,
+            fallback_machine=fallback_machine,
+        )
         if not isinstance(mods, dict) or not mods:
             return [], []
 
@@ -130,7 +191,7 @@ class MachineParamsMixin(models.Model):
             cfg = mods_by_upper[cond_key]
             if isinstance(cfg, dict):
                 sfx = str(cfg.get('suffix') or '').strip()
-                lbl = str(cfg.get('label') or cfg.get('label_suffix') or '').strip()
+                lbl = str(cfg.get('label') or '').strip()
                 raw_order = cfg.get('order')
                 order = int(raw_order) if raw_order is not None else 50
             elif isinstance(cfg, str) and cfg.strip():
@@ -216,7 +277,7 @@ class CustomizerProductionData(MachineParamsMixin):
             options = cust.get_parameter_options(par_num)
             if not options:
                 errors.append(
-                    f'לא ניתן להשתמש ב-{par_name} לבניית שם מאקרו/סיומת — '
+                    f'לא ניתן להשתמש ב-{par_name} ב-by_param / שם מאקרו — '
                     f'לפרמטר חייבת להיות רשימת אפשרויות סגורה (לא טקסט חופשי).'
                 )
                 return None
@@ -229,74 +290,59 @@ class CustomizerProductionData(MachineParamsMixin):
                 if token.startswith('par'):
                     _get_allowed_keys(token)
 
+        def _check_effect(eff: Any, path: str) -> None:
+            if not isinstance(eff, dict):
+                errors.append(f'{path} חייב להיות אובייקט JSON (Effect).')
+                return
+            unknown = set(eff.keys()) - _EFFECT_KEYS
+            if unknown:
+                errors.append(f'{path}: מפתחות לא מוכרים {sorted(unknown)}.')
+            for no_space_key in ('name', 'value', 'suffix'):
+                val = eff.get(no_space_key)
+                if val is not None and any(ch.isspace() for ch in str(val)):
+                    errors.append(f'{path}.{no_space_key}: הערך "{val}" לא יכול להכיל רווחים.')
+            if 'order' in eff and eff['order'] is not None:
+                try:
+                    int(eff['order'])
+                except (ValueError, TypeError):
+                    errors.append(f'{path}.order חייב להיות מספר שלם.')
+
         def _walk_config(cfg: dict[str, Any], path: str = '') -> None:
             _check_name_placeholders(cfg.get('name'))
 
-            # Validate value_params: "par1" or ["par1", "par2"]
-            v_params = cfg.get('value_params')
-            if v_params is not None:
-                if isinstance(v_params, str):
-                    v_params = [v_params]
-                if not isinstance(v_params, list):
-                    errors.append(f'{path}value_params חייב להיות מחרוזת או רשימה.')
-                else:
-                    for p in v_params:
-                        _get_allowed_keys(p)
+            target = cfg.get('target')
+            if target is not None and str(target).strip().lower() not in _VALID_TARGETS:
+                errors.append(f'{path}target חייב להיות אחד מהערכים: {sorted(_VALID_TARGETS)}.')
 
-            # Validate param_map: {"par1": {"200": "1", ...}}
-            p_map = cfg.get('param_map')
-            if p_map is not None:
-                if not isinstance(p_map, dict):
-                    errors.append(f'{path}param_map חייב להיות אובייקט JSON.')
+            slot = cfg.get('slot')
+            if slot is not None:
+                try:
+                    slot_int = int(slot)
+                    if slot_int < 2 or slot_int > 10:
+                        errors.append(f'{path}slot חייב להיות בין 2 ל-10.')
+                except (ValueError, TypeError):
+                    errors.append(f'{path}slot חייב להיות מספר שלם (2–10).')
+
+            by_param = cfg.get('by_param')
+            if by_param is not None:
+                if not isinstance(by_param, dict):
+                    errors.append(f'{path}by_param חייב להיות אובייקט JSON.')
                 else:
-                    for par_name, mapping in p_map.items():
+                    for par_name, mapping in by_param.items():
                         allowed = _get_allowed_keys(par_name)
-                        if mapping in ('raw', True) or (isinstance(mapping, dict) and not mapping):
+                        if mapping == 'raw':
                             continue
                         if not isinstance(mapping, dict):
-                            errors.append(f'{path}param_map.{par_name} חייב להיות מילון או "raw".')
+                            errors.append(f'{path}by_param.{par_name} חייב להיות מילון או "raw".')
                             continue
-                        for opt_key, out_val in mapping.items():
+                        for opt_key, eff in mapping.items():
                             if allowed is not None and str(opt_key).strip().upper() not in allowed:
                                 errors.append(
-                                    f'{path}param_map.{par_name}: האפשרות "{opt_key}" '
+                                    f'{path}by_param.{par_name}: האפשרות "{opt_key}" '
                                     f'לא קיימת ברשימת האפשרויות של הקסטומייזר.'
                                 )
-                            if out_val in (None, '') or any(ch.isspace() for ch in str(out_val)):
-                                errors.append(
-                                    f'{path}param_map.{par_name}["{opt_key}"]: '
-                                    f'ערך היעד לא יכול להיות ריק או להכיל רווחים.'
-                                )
+                            _check_effect(eff, f'{path}by_param.{par_name}["{opt_key}"]')
 
-            # Validate lock_suffix_by_param: {"par1": {"none": {"suffix": "_xx", "label": "..."}}}
-            s_map = cfg.get('lock_suffix_by_param')
-            if s_map is not None:
-                if not isinstance(s_map, dict):
-                    errors.append(f'{path}lock_suffix_by_param חייב להיות אובייקט JSON.')
-                else:
-                    for par_name, mapping in s_map.items():
-                        allowed = _get_allowed_keys(par_name)
-                        if not isinstance(mapping, dict):
-                            errors.append(f'{path}lock_suffix_by_param.{par_name} חייב להיות מילון.')
-                            continue
-                        for opt_key in mapping.keys():
-                            if allowed is not None and str(opt_key).strip().upper() not in allowed:
-                                errors.append(
-                                    f'{path}lock_suffix_by_param.{par_name}: האפשרות "{opt_key}" '
-                                    f'לא קיימת ברשימת האפשרויות של הקסטומייזר.'
-                                )
-
-            # Validate lock_suffix_by_handle: {"small_rosette": {"suffix": "_19", "order": 5, "label": "..."}}
-            h_map = cfg.get('lock_suffix_by_handle')
-            if h_map is not None:
-                if not isinstance(h_map, dict):
-                    errors.append(f'{path}lock_suffix_by_handle חייב להיות אובייקט JSON.')
-                else:
-                    for trait_key in h_map.keys():
-                        if not str(trait_key or '').strip():
-                            errors.append(f'{path}lock_suffix_by_handle: מפתח מאפיין ידית לא יכול להיות ריק.')
-
-            # Validate modifiers: {"outward": {"label": "פתיחה החוצה", "suffix": "_out", "order": 10}}
             mods = cfg.get('modifiers')
             if mods is not None:
                 if not isinstance(mods, dict):
@@ -305,20 +351,36 @@ class CustomizerProductionData(MachineParamsMixin):
                     for cond_key, mod_cfg in mods.items():
                         if not str(cond_key or '').strip():
                             errors.append(f'{path}modifiers: מפתח תנאי לא יכול להיות ריק.')
-                        elif not isinstance(mod_cfg, (dict, str)):
-                            errors.append(f'{path}modifiers.{cond_key} חייב להיות אובייקט JSON או מחרוזת.')
+                        elif isinstance(mod_cfg, dict):
+                            _check_effect(mod_cfg, f'{path}modifiers["{cond_key}"]')
+                        elif not isinstance(mod_cfg, str):
+                            errors.append(f'{path}modifiers["{cond_key}"] חייב להיות אובייקט JSON או מחרוזת.')
 
-            reserved = {
-                'value_params',
-                'param_map',
-                'lock_suffix_by_param',
-                'lock_suffix_by_handle',
-                'lock_suffix',
-                'modifiers',
-            }
-            for k, v in cfg.items():
-                if k not in reserved and isinstance(v, dict):
-                    _walk_config(v, f'{path}{k}.')
+            flags = cfg.get('flags')
+            if flags is not None and not isinstance(flags, dict):
+                errors.append(f'{path}flags חייב להיות אובייקט JSON.')
+
+            by_family = cfg.get('by_family')
+            if by_family is not None:
+                if not isinstance(by_family, dict):
+                    errors.append(f'{path}by_family חייב להיות אובייקט JSON.')
+                else:
+                    for fam_key, fam_cfg in by_family.items():
+                        if isinstance(fam_cfg, dict):
+                            _walk_config(fam_cfg, f'{path}by_family.{fam_key}.')
+                        else:
+                            errors.append(f'{path}by_family.{fam_key} חייב להיות אובייקט JSON.')
+
+            machines = cfg.get('machines')
+            if machines is not None:
+                if not isinstance(machines, dict):
+                    errors.append(f'{path}machines חייב להיות אובייקט JSON.')
+                else:
+                    for m_key, m_cfg in machines.items():
+                        if isinstance(m_cfg, dict):
+                            _walk_config(m_cfg, f'{path}machines.{m_key}.')
+                        else:
+                            errors.append(f'{path}machines.{m_key} חייב להיות אובייקט JSON.')
 
         _check_name_placeholders(self.file_name)
         _walk_config(self.params)

@@ -319,11 +319,19 @@ class CustomizerPuzzleMappingAdmin(ModelAdmin):
 
 @admin.register(PerimeterProductionData)
 class PerimeterProductionDataAdmin(ModelAdmin):
-    list_display = ('id', 'file_name', 'display_doors', 'rebate', 'description')
+    list_display = ('id', 'file_name', 'display_doors', 'description')
     list_filter = ('rebate', 'doors')
     search_fields = ('file_name', 'description', 'doors__name')
     filter_horizontal = ('doors',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+    fieldsets = (
+        ('מידע כללי', {
+            'fields': ('file_name', 'description', 'rebate', 'doors')
+        }),
+        ('נתוני ייצור ו-CNC (JSON)', {
+            'fields': ('params',)
+        }),
+    )
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related('doors')
@@ -336,7 +344,7 @@ class PerimeterProductionDataAdmin(ModelAdmin):
 
 @admin.register(CustomizerProductionData)
 class CustomizerProductionDataAdmin(ModelAdmin):
-    list_display = ('id', 'file_name', 'customizer', 'display_hardware', 'label_name', 'description')
+    list_display = ('id', 'customizer', 'file_name', 'label_name', 'display_hardware', 'description')
     list_select_related = ('customizer', 'customizer__hardware')
     list_filter = ('customizer__hardware__role',)
     search_fields = (
@@ -369,3 +377,11 @@ class FrontProductionDataAdmin(ModelAdmin):
     search_fields = ('file_name', 'description', 'front__name', 'front__code')
     autocomplete_fields = ('front',)
     formfield_overrides = JSON_FORMFIELD_OVERRIDES
+    fieldsets = (
+        ('מידע כללי', {
+            'fields': ('front', 'file_name', 'description')
+        }),
+        ('נתוני ייצור ו-CNC (JSON)', {
+            'fields': ('params',)
+        }),
+    )
