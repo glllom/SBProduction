@@ -290,6 +290,21 @@ class CustomizerProductionData(MachineParamsMixin):
                 if token.startswith('par'):
                     _get_allowed_keys(token)
 
+        def _check_machine_limits(cfg: dict[str, Any], path: str) -> None:
+            if 'supported' in cfg and cfg['supported'] is not None:
+                if not isinstance(cfg['supported'], bool):
+                    errors.append(f'{path}supported חייב להיות ערך בוליאני (true/false).')
+            if 'max_lock_height' in cfg and cfg['max_lock_height'] is not None:
+                val = cfg['max_lock_height']
+                if isinstance(val, bool):
+                    errors.append(f'{path}max_lock_height חייב להיות מספר חיובי.')
+                else:
+                    try:
+                        if float(str(val).strip().replace(',', '.')) <= 0:
+                            errors.append(f'{path}max_lock_height חייב להיות מספר חיובי.')
+                    except (ValueError, TypeError):
+                        errors.append(f'{path}max_lock_height חייב להיות מספר חיובי.')
+
         def _check_effect(eff: Any, path: str) -> None:
             if not isinstance(eff, dict):
                 errors.append(f'{path} חייב להיות אובייקט JSON (Effect).')
@@ -306,9 +321,11 @@ class CustomizerProductionData(MachineParamsMixin):
                     int(eff['order'])
                 except (ValueError, TypeError):
                     errors.append(f'{path}.order חייב להיות מספר שלם.')
+            _check_machine_limits(eff, f'{path}.')
 
         def _walk_config(cfg: dict[str, Any], path: str = '') -> None:
             _check_name_placeholders(cfg.get('name'))
+            _check_machine_limits(cfg, path)
 
             target = cfg.get('target')
             if target is not None and str(target).strip().lower() not in _VALID_TARGETS:

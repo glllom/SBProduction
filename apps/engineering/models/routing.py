@@ -57,10 +57,18 @@ class ProductionStation(models.Model):
         default='',
         help_text='מודול עיבוד לדו"ח התחנה (השאירו ריק לדו"ח טבלאי רגיל לפי תבנית)',
     )
-    
-    template_name = models.CharField('שם תבנית HTML', max_length=255, blank=True,
-                                     help_text='נתיב לקובץ ה-html של הדו"ח')
-    is_phase1 = models.BooleanField('שלב א', default=False, help_text='האם תחנה זו שייכת לשלב א (ייצור מקדים/משקופים)')
+
+    template_name = models.CharField(
+        'שם תבנית HTML',
+        max_length=255,
+        blank=True,
+        help_text='נתיב לקובץ ה-html של הדו"ח',
+    )
+    is_phase1 = models.BooleanField(
+        'שלב א',
+        default=False,
+        help_text='האם תחנה זו שייכת לשלב א (ייצור מקדים/משקופים)',
+    )
     active = models.BooleanField('פעיל', default=True)
 
     class Meta:
@@ -101,11 +109,6 @@ class CustomizerProductionStation(models.Model):
         on_delete=models.CASCADE,
         related_name='customizer_rules',
         verbose_name='תחנת ייצור',
-    )
-    force_alternative_machine = models.BooleanField(
-        'העברה למכונה חלופית',
-        default=False,
-        help_text='אם מסומן, מחייב שימוש בתחנה החלופית; אחרת — מוסיף תחנה למסלול הקבוצה',
     )
 
     class Meta:
@@ -149,11 +152,11 @@ class ProductionRoute(models.Model):
     @classmethod
     def get_stations_for_group(cls, group):
         """
-        Упорядоченный маршрут группы:
-        1. VERIFICATION (всегда первая)
-        2. Базовые станции маршрута продукта
-        3. Дополнительные станции от кастомизаторов (CustomizerProductionStation с force_alternative_machine=False)
-        4. PAINTING (если требуется покраска полотна или коробки)
+        Ordered station route for a group:
+        1. VERIFICATION (always first)
+        2. Base stations from the product route
+        3. Extra stations added by customizers (CustomizerProductionStation)
+        4. PAINTING (if panel or frame painting is required)
         """
         if not group.product:
             return []
@@ -177,7 +180,6 @@ class ProductionRoute(models.Model):
             extra_rules = (
                 CustomizerProductionStation.objects.filter(
                     customizer_id__in=customizer_ids,
-                    force_alternative_machine=False,
                     station__active=True,
                 )
                 .select_related('station')
@@ -199,8 +201,12 @@ class ProductionRoute(models.Model):
 
 class ProductionRouteStep(models.Model):
     route = models.ForeignKey(ProductionRoute, on_delete=models.CASCADE, related_name='steps', verbose_name='מסלול')
-    station = models.ForeignKey(ProductionStation, on_delete=models.CASCADE, related_name='route_steps',
-                                verbose_name='תחנה')
+    station = models.ForeignKey(
+        ProductionStation,
+        on_delete=models.CASCADE,
+        related_name='route_steps',
+        verbose_name='תחנה',
+    )
     order = models.PositiveIntegerField('סדר', default=10)
 
     class Meta:

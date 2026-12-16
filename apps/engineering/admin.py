@@ -249,9 +249,8 @@ class ProductionStationAdmin(ModelAdmin):
 
 @admin.register(CustomizerProductionStation)
 class CustomizerProductionStationAdmin(ModelAdmin):
-    list_display = ('customizer', 'station', 'force_alternative_machine')
-    list_filter = ('force_alternative_machine', 'station')
-    list_editable = ('force_alternative_machine',)
+    list_display = ('customizer', 'station')
+    list_filter = ('station',)
     list_select_related = ('customizer', 'station')
     autocomplete_fields = ('customizer', 'station')
     search_fields = ('customizer__name', 'customizer__code', 'station__name', 'station__code')
