@@ -214,7 +214,8 @@ def _resolve_lock_mode(
     if not option_val:
         return _get_lock_mode(curr_lock) or 'WC', None
 
-    cyl_hw = cache.hardware_by_sku.get(option_val)
+    sku = option_val[4:].strip() if option_val.upper().startswith('SKU=') else option_val
+    cyl_hw = cache.hardware_by_sku.get(sku)
     if cyl_hw and cyl_hw.role == Hardware.HardwareRole.CYLINDER:
         return _get_lock_mode(cyl_hw) or 'CYLINDER', cyl_hw
 

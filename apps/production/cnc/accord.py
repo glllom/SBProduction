@@ -37,6 +37,8 @@ class _BaseAccordDriver(BaseMachineDriver):
     """Shared QR payload builder for all SCM Accord modes."""
 
     FILE_EXT: ClassVar[str] = '.pgm'
+    QR_PREFIX: ClassVar[str] = '/'
+    QR_SUFFIX: ClassVar[str] = '+'
 
     def _collect_customizer_kv_pairs(
             self,
@@ -88,28 +90,23 @@ class _BaseAccordDriver(BaseMachineDriver):
         ):
             dimensions.append(f'bDY={_fmt(ctx.width_bottom_mm)}')
 
-        is_finishing = ctx.label_type == DoorLabel.LabelType.FINISHING
-        if is_finishing:
+        parts = [file_path, *dimensions]
+
+        if ctx.label_type == DoorLabel.LabelType.FINISHING:
             lock_val = self._resolve_lock_height_mm(ctx)
             hinge_vals = self._resolve_hinge_heights_mm(ctx)
             en_val = self._resolve_engraving_param(ctx, family_code)
             custom_kv = self._collect_customizer_kv_pairs(ctx, customizer_entries, family_code)
-        else:
-            lock_val = '0'
-            hinge_vals = ['0'] * 5
-            en_val = '0'
-            custom_kv = []
 
-        parts = [file_path, *dimensions, f'lock={lock_val}']
-        parts.extend(f'h{i + 1}={val}' for i, val in enumerate(hinge_vals))
-
-        if is_finishing:
+            parts.append(f'lock={lock_val}')
+            parts.extend(f'h{i + 1}={val}' for i, val in enumerate(hinge_vals))
             if en_val and en_val != '0':
                 parts.append(f'en={en_val}')
             for key, val in custom_kv:
                 parts.append(f'{key}={val}')
 
-        return ' '.join(parts)
+        payload = ' '.join(parts)
+        return f'{self.QR_PREFIX}{payload}{self.QR_SUFFIX}'
 
     @abstractmethod
     def _build_file_path(
@@ -209,6 +206,7 @@ class AccordStandardDriver(_BaseAccordDriver):
     """SCM Accord library mode."""
 
     ROOT_DIR: ClassVar[str] = '\\'
+    CLEANING_ROOT: ClassVar[str] = r'\cleaning'
     NO_MACRO_FALLBACK: ClassVar[str] = '0'
 
     def _build_file_path(
@@ -217,11 +215,12 @@ class AccordStandardDriver(_BaseAccordDriver):
             family_code: str,
             customizer_entries: list[tuple[Any, Any]],
     ) -> str:
-        root = self.ROOT_DIR.rstrip('\\')
-
         if ctx.label_type in (DoorLabel.LabelType.PRE_ROUGHING, DoorLabel.LabelType.ROUGHING) and ctx.cnc_program:
-            prog = _ensure_ext(ctx.cnc_program.strip(), self.FILE_EXT)
-            return f'{root}\\{prog}'
+            cleaning_root = self.CLEANING_ROOT.rstrip('\\')
+            prog = _ensure_ext(ctx.cnc_program.strip().lstrip('\\'), self.FILE_EXT)
+            return f'{cleaning_root}\\{prog}'
+
+        root = self.ROOT_DIR.rstrip('\\')
 
         lock_code = self.resolve_lock_macro_name(ctx, customizer_entries, family_code=family_code)
         lock_dir = lock_code or self.NO_MACRO_FALLBACK

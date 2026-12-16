@@ -35,14 +35,16 @@ class ProductFamilySerializer(serializers.ModelSerializer):
 
 class ProductModelSerializer(serializers.ModelSerializer):
     available_frames = serializers.SerializerMethodField()
-    supports_split_installation = serializers.BooleanField(source='product_family.supports_split_installation',
-                                                           read_only=True)
+    supports_split_installation = serializers.BooleanField(
+        source='product_family.supports_split_installation',
+        read_only=True,
+    )
 
     class Meta:
         model = ProductModel
         fields = [
             'id', 'code', 'name', 'product_family', 'series',
-            'description', 'available_frames', 'supports_split_installation'
+            'description', 'available_frames', 'supports_split_installation',
         ]
 
     @staticmethod
@@ -53,7 +55,7 @@ class ProductModelSerializer(serializers.ModelSerializer):
 class HardwareSerializer(serializers.ModelSerializer):
     class Meta:
         model = Hardware
-        fields = ['id', 'name', 'sku', 'price']
+        fields = ['id', 'name', 'sku']
 
 
 class CustomizerSerializer(serializers.ModelSerializer):
@@ -65,5 +67,5 @@ class CustomizerSerializer(serializers.ModelSerializer):
             'par2_label', 'par2_required', 'par2_value', 'par2_hint',
             'par3_label', 'par3_required', 'par3_value', 'par3_hint',
             'par4_label', 'par4_required', 'par4_value', 'par4_hint',
-            'par5_label', 'par5_required', 'par5_value', 'par5_hint'
+            'par5_label', 'par5_required', 'par5_value', 'par5_hint',
         ]

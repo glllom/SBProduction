@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import (
@@ -99,6 +100,32 @@ class OrderItemsGroupCustomizerSerializer(_BaseGroupCustomizerSerializer):
 
     def _get_product(self, obj):
         return getattr(getattr(obj, 'group', None), 'product', None)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance is not None:
+            data = {
+                'group': self.instance.group,
+                'customizer': self.instance.customizer,
+                'par1': self.instance.par1,
+                'par2': self.instance.par2,
+                'par3': self.instance.par3,
+                'par4': self.instance.par4,
+                'par5': self.instance.par5,
+            }
+            data.update(attrs)
+        else:
+            data = dict(attrs)
+
+        if data.get('group') and data.get('customizer'):
+            instance = OrderItemsGroupCustomizer(**data)
+            try:
+                instance.clean()
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError(
+                    exc.message_dict if hasattr(exc, 'message_dict') else exc.messages
+                )
+        return attrs
 
 
 class GroupSpecificationCustomizerSerializer(_BaseGroupCustomizerSerializer):

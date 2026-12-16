@@ -134,39 +134,49 @@ class CustomizerViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CustomizerSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    @staticmethod
+    def _parse_int(value: str | None) -> int | None:
+        if not value:
+            return None
+        try:
+            return int(str(value).strip())
+        except (ValueError, TypeError):
+            return None
+
     def get_queryset(self):
         queryset = super().get_queryset()
         search = self.request.query_params.get('search')
-        product_model = self.request.query_params.get('product_model')
-        product_family = self.request.query_params.get('product_family')
-        product_type = self.request.query_params.get('product_type')
+        product_model_id = self._parse_int(self.request.query_params.get('product_model'))
+        product_family_id = self._parse_int(self.request.query_params.get('product_family'))
+        product_type_id = self._parse_int(self.request.query_params.get('product_type'))
 
-        if product_model or product_family or product_type:
+        if product_model_id or product_family_id or product_type_id:
             hierarchy_filter = models.Q(
                 product_models__isnull=True,
                 product_families__isnull=True,
                 product_types__isnull=True,
             )
-            if product_model:
-                try:
-                    pm = ProductModel.objects.select_related('product_family').get(id=product_model)
+            if product_model_id:
+                pm = (
+                    ProductModel.objects
+                    .select_related('product_family')
+                    .filter(id=product_model_id)
+                    .first()
+                )
+                if pm:
                     model_ids = [pm.id]
                     if pm.parent_model_id:
                         model_ids.append(pm.parent_model_id)
                     hierarchy_filter |= models.Q(product_models__id__in=model_ids)
                     hierarchy_filter |= models.Q(product_families=pm.product_family)
                     hierarchy_filter |= models.Q(product_types=pm.product_family.product_type)
-                except ProductModel.DoesNotExist:
-                    pass
-            elif product_family:
-                hierarchy_filter |= models.Q(product_families__id=product_family)
-                try:
-                    pf = ProductFamily.objects.get(id=product_family)
+            elif product_family_id:
+                hierarchy_filter |= models.Q(product_families__id=product_family_id)
+                pf = ProductFamily.objects.filter(id=product_family_id).first()
+                if pf:
                     hierarchy_filter |= models.Q(product_types=pf.product_type)
-                except ProductFamily.DoesNotExist:
-                    pass
-            elif product_type:
-                hierarchy_filter |= models.Q(product_types__id=product_type)
+            elif product_type_id:
+                hierarchy_filter |= models.Q(product_types__id=product_type_id)
 
             queryset = queryset.filter(hierarchy_filter).distinct()
 
@@ -175,7 +185,7 @@ class CustomizerViewSet(viewsets.ReadOnlyModelViewSet):
                 models.Q(name__icontains=search) | models.Q(code__icontains=search)
             )
         return queryset.order_by('tag', 'code')
-
+    
 
 class FamilyListView(LoginRequiredMixin, ListView):
     model = ProductFamily
