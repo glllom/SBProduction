@@ -369,14 +369,10 @@ class OrderItemsGroup(models.Model):
             return
         for cust in self.product.get_required_customizers():
             if not self.customizers.filter(customizer=cust).exists():
+                # Compatible defaults are populated inside OrderItemsGroupCustomizer.save().
                 OrderItemsGroupCustomizer.objects.create(
                     group=self,
                     customizer=cust,
-                    par1=cust.par1_value or '',
-                    par2=cust.par2_value or '',
-                    par3=cust.par3_value or '',
-                    par4=cust.par4_value or '',
-                    par5=cust.par5_value or '',
                 )
 
     @property
@@ -564,12 +560,13 @@ class OrderItemsGroupCustomizer(models.Model):
         for i in range(1, 6):
             field_name = f"par{i}"
             value = getattr(self, field_name)
-            options = self.customizer.get_filtered_parameter_options(i, product_model)
-            if options and value and str(value).strip():
+            all_options = self.customizer.get_parameter_options(i)
+            if all_options and value and str(value).strip():
+                options = self.customizer.get_filtered_parameter_options(i, product_model)
                 valid_keys = [opt[0] for opt in options]
                 stripped_value = str(value).strip()
                 if stripped_value not in valid_keys:
-                    all_keys = [opt[0] for opt in self.customizer.get_parameter_options(i)]
+                    all_keys = [opt[0] for opt in all_options]
                     if stripped_value in all_keys:
                         errors[field_name] = f"הפרזול שנבחר '{stripped_value}' אינו תואם לדגם המוצר."
                     else:
@@ -583,15 +580,25 @@ class OrderItemsGroupCustomizer(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.pk and self.customizer:
+            product_model = getattr(self.group, 'product', None) if self.group_id else None
             for i in range(1, 6):
                 field_name = f'par{i}'
                 current_val = getattr(self, field_name)
                 if current_val is None or current_val == '':
                     default_val = getattr(self.customizer, f'par{i}_value', None)
                     if default_val:
-                        setattr(self, field_name, str(default_val))
+                        default_str = str(default_val).strip()
+                        all_options = self.customizer.get_parameter_options(i)
+                        if all_options:
+                            filtered_keys = {
+                                key
+                                for key, _ in self.customizer.get_filtered_parameter_options(i, product_model)
+                            }
+                            if default_str not in filtered_keys:
+                                continue
+                        setattr(self, field_name, default_str)
         super().save(*args, **kwargs)
-
+        
     def get_parameter_display_value(self, par_number):
         val = getattr(self, f'par{par_number}', None)
         if not val:

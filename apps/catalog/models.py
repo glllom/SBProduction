@@ -1,33 +1,31 @@
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import models
+from django.db.models.functions import Lower
 
 
 def _matches_product_scope(scoped_obj, product_model) -> bool:
     """
     Check compatibility/availability using OR logic across scoping levels.
+    Uses .all() to leverage prefetch_related caches without N+1 queries.
     Empty sets = globally compatible.
     """
     if not product_model:
         return True
 
-    has_types = scoped_obj.product_types.exists()
-    has_families = scoped_obj.product_families.exists()
-    has_models = scoped_obj.product_models.exists()
+    model_ids = {m.id for m in scoped_obj.product_models.all()}
+    family_ids = {f.id for f in scoped_obj.product_families.all()}
+    type_ids = {t.id for t in scoped_obj.product_types.all()}
 
-    if not (has_types or has_families or has_models):
+    if not (model_ids or family_ids or type_ids):
         return True
 
-    if has_models:
-        if scoped_obj.product_models.filter(id=product_model.id).exists():
-            return True
-        if product_model.parent_model and scoped_obj.product_models.filter(
-                id=product_model.parent_model.id
-        ).exists():
-            return True
-
-    if has_families and scoped_obj.product_families.filter(id=product_model.product_family_id).exists():
+    if product_model.id in model_ids:
         return True
-    if has_types and scoped_obj.product_types.filter(id=product_model.product_family.product_type_id).exists():
+    if product_model.parent_model_id and product_model.parent_model_id in model_ids:
+        return True
+    if product_model.product_family_id in family_ids:
+        return True
+    if type_ids and product_model.product_family.product_type_id in type_ids:
         return True
 
     return False
@@ -666,26 +664,36 @@ class Customizer(models.Model):
 
     def get_filtered_parameter_options(self, par_number, product_model):
         """
-        Returns options for the given parameter, filtering SKU items by product model compatibility.
+        Returns options for the given parameter, filtering Hardware SKU items
+        by active status and product model compatibility (case-insensitive).
         """
         options = self.get_parameter_options(par_number)
-        if not product_model:
+        sku_values_lower = [
+            key.split('=', 1)[1].strip().lower()
+            for key, _ in options
+            if key.upper().startswith('SKU=')
+        ]
+        if not sku_values_lower:
             return options
 
+        hw_qs = (
+            Hardware.objects
+            .annotate(sku_lower=Lower('sku'))
+            .filter(sku_lower__in=sku_values_lower)
+            .prefetch_related('product_models', 'product_families', 'product_types')
+        )
+        hardware_map = {h.sku.lower(): h for h in hw_qs}
+
         filtered = []
-        sku_keys = [key for key, _ in options if key.upper().startswith('SKU=')]
-        sku_values = [key.split('=', 1)[1].strip() for key in sku_keys]
-
-        hardware_map = {h.sku: h for h in Hardware.objects.filter(sku__in=sku_values)}
-
         for key, label in options:
             if key.upper().startswith('SKU='):
-                sku = key.split('=', 1)[1].strip()
-                hw = hardware_map.get(sku)
-                if hw:
-                    if hw.is_compatible_with(product_model):
+                sku_lower = key.split('=', 1)[1].strip().lower()
+                hw = hardware_map.get(sku_lower)
+                if hw is not None:
+                    if hw.active and hw.is_compatible_with(product_model):
                         filtered.append((key, label))
                 else:
+                    # Non-hardware SKU (e.g. Material used by wood_edge) passes through unfiltered.
                     filtered.append((key, label))
             else:
                 filtered.append((key, label))
@@ -697,7 +705,6 @@ class Customizer(models.Model):
     def clean(self):
         super().clean()
         errors = {}
-
 
         skus_to_check = set()
         field_to_skus = {}
