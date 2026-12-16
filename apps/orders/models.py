@@ -2,8 +2,8 @@ import math
 from datetime import date
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from pydantic import ValidationError
 
 
 class OrderStatus(models.TextChoices):
@@ -555,7 +555,13 @@ class OrderItemsGroupCustomizer(models.Model):
         product_model = getattr(self.group, 'product', None)
 
         if product_model and not self.customizer.is_available_for(product_model):
-            errors['customizer'] = f"הקסטומייזר '{self.customizer.name}' אינו זמין עבור המוצר '{product_model}'."
+            is_required_for_product = product_model.get_required_customizers().filter(
+                pk=self.customizer_id
+            ).exists()
+            if not is_required_for_product:
+                errors['customizer'] = (
+                    f"הקסטומייזר '{self.customizer.name}' אינו זמין עבור המוצר '{product_model}'."
+                )
 
         for i in range(1, 6):
             field_name = f"par{i}"
@@ -598,7 +604,7 @@ class OrderItemsGroupCustomizer(models.Model):
                                 continue
                         setattr(self, field_name, default_str)
         super().save(*args, **kwargs)
-        
+
     def get_parameter_display_value(self, par_number):
         val = getattr(self, f'par{par_number}', None)
         if not val:

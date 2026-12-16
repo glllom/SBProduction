@@ -1168,7 +1168,7 @@ $(document).ready(function () {
         const timerKey = id + ':' + paramName;
 
         clearTimeout(updateParamTimeouts[timerKey]);
-        $input.addClass('border-warning');
+        $input.removeClass('border-success border-danger').addClass('border-warning');
 
         updateParamTimeouts[timerKey] = setTimeout(function () {
             const payload = {};
@@ -1180,15 +1180,33 @@ $(document).ready(function () {
                     'X-CSRFToken': csrfToken
                 },
                 body: JSON.stringify(payload)
-            }).then(function (r) {
-                if (r.ok) {
-                    $input.removeClass('border-warning').addClass('border-success');
-                    setTimeout(function () {
-                        $input.removeClass('border-success');
-                    }, 1000);
-                    updateMainListCustomizers(groupId);
-                }
-            });
+            })
+                .then(function (r) {
+                    return r.json().catch(function () {
+                        return {};
+                    }).then(function (data) {
+                        return {ok: r.ok, data: data};
+                    });
+                })
+                .then(function (res) {
+                    $input.removeClass('border-warning');
+                    if (res.ok) {
+                        $input.addClass('border-success');
+                        setTimeout(function () {
+                            $input.removeClass('border-success');
+                        }, 1000);
+                        updateMainListCustomizers(groupId);
+                    } else {
+                        $input.addClass('border-danger');
+                        const msg = res.data.detail || Object.values(res.data).flat().join('\n') || 'שגיאה בשמירת פרמטר';
+                        window.sbAlert(msg, 'שגיאת אימות', 'danger');
+                    }
+                })
+                .catch(function (err) {
+                    console.error('Error updating customizer param:', err);
+                    $input.removeClass('border-warning').addClass('border-danger');
+                    window.sbAlert('שגיאת תקשורת עם השרת', 'שגיאת תקשורת', 'danger');
+                });
         }, 600);
     });
 
