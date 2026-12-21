@@ -444,14 +444,16 @@ $(document).ready(function () {
                 const isNew = $modalEl.length > 0 && $modalEl.data('mode') === 'add';
                 const initialVal = $frontSelect.attr('data-initial-value');
 
-                if (currentVal && fronts.some(function (f) {
-                    return String(f['id']) === String(currentVal);
-                })) {
-                    $frontSelect.val(currentVal);
-                } else if (!isNew && initialVal && fronts.some(function (f) {
+                // Prioritize group's saved front over the form's reset default value.
+                if (!isNew && initialVal && fronts.some(function (f) {
                     return String(f['id']) === String(initialVal);
                 })) {
                     $frontSelect.val(initialVal);
+                    $frontSelect.removeAttr('data-initial-value');
+                } else if (currentVal && fronts.some(function (f) {
+                    return String(f['id']) === String(currentVal);
+                })) {
+                    $frontSelect.val(currentVal);
                 } else if (isNew && seriesId === orderSeriesId && orderFrontId && fronts.some(function (f) {
                     return String(f['id']) === String(orderFrontId);
                 })) {

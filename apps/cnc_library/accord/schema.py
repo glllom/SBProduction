@@ -14,7 +14,7 @@ DIRECTION_MAP: Dict[str, int] = {
 class LockSpec:
     code: str  # имя папки и фрагмент имени файла (например, "magnet")
     template_name: str  # имя подпрограммы на станке (например, "Lock_Magnet.pgm")
-    default_height: int = 1000
+    default_height: int = 0
 
 
 @dataclass(frozen=True)

@@ -14,9 +14,9 @@ class ProgramBuilder:
             dx: float,
             dy: float,
             dz: float,
-            tooling: str = "def.tlg",
+            # tooling: str = "def.tlg",
     ) -> None:
-        self._header = f'H DX={dx} DY={dy} DZ={dz} -AD C=0 T=0 R=100 *MM /"{tooling}"'
+        self._header = f'H DX={dx} DY={dy} DZ={dz} -AD C=0 T=0 R=1 *MM /"def.tlg"'
         self._params: Dict[str, str] = {}
         self._body: List[str] = []
 
