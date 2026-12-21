@@ -347,7 +347,8 @@ class OrderItemsGroup(models.Model):
     def __init__(self, *args, **kwargs):
         has_explicit_frame_paint = 'frame_paint_option' in kwargs
         super().__init__(*args, **kwargs)
-        if self._state.adding and not has_explicit_frame_paint and self.order_id:
+        # Apply order default only for unsaved instances created via kwargs (not from_db positional args).
+        if not args and self.pk is None and not has_explicit_frame_paint and self.order_id:
             if getattr(self.order, 'is_frames_to_paint', False):
                 self.frame_paint_option = self.PaintOption.MAIN_COLOR
             else:
@@ -418,7 +419,6 @@ class OrderItemsGroup(models.Model):
     def save(self, *args, **kwargs):
         from apps.orders.services import sync_group_items
 
-        is_new = not self.pk
         update_fields = kwargs.get('update_fields')
         should_sync_items = (
                 update_fields is None
@@ -443,18 +443,8 @@ class OrderItemsGroup(models.Model):
         if self.frame_paint_option != self.PaintOption.SPECIAL_COLOR:
             self.color_frames = None
 
-        if self.product_id and should_sync_items:
-            product_changed = is_new
-            if not is_new:
-                old_product_id = (
-                    OrderItemsGroup.objects.filter(pk=self.pk)
-                    .values_list('product_id', flat=True)
-                    .first()
-                )
-                product_changed = (old_product_id != self.product_id)
-
         with transaction.atomic():
-            # Сценарий 2: добавление/активация NEW split-группы на PHASE1_READY откатывает заказ в PHASE1_PRODUCTION
+            # Scenario 2: adding/activating a NEW split group while on PHASE1_READY rolls order back to PHASE1_PRODUCTION.
             if self.order_id and self.order.status == OrderStatus.PHASE1_READY:
                 if self.is_split_installation and self.production_state == self.ProductionState.NEW:
                     self.order.status = OrderStatus.PHASE1_PRODUCTION

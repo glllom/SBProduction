@@ -300,8 +300,6 @@ class OrderAdmin(ModelAdmin):
             {
                 "fields": (
                     "comments",
-                    "press_notes",
-                    "frames_notes",
                     "warehouse_notes",
                 )
             },

@@ -67,12 +67,15 @@
                                     <span class="text-truncate">לוח בקרה</span>
                                 </a>
                             </li>
-                            <li>
-                                <a class="dropdown-item sb-brand-menu-item"
-                                   href="{% url 'order-list' %}">
-                                    <i class="bi bi-cart3"></i>
-                                    <span class="text-truncate">הזמנות</span>
+                            <div class="nav-section-title">תפעול וייצור</div>
+                            <li class="px-3 mb-2">
+                                <a href="{% url 'order-add' %}"
+                                   class="btn btn-primary w-100 d-flex align-items-center justify-content-center gap-2 text-white">
+                                    <i class="bi bi-plus-lg"></i><span>הזמנה חדשה</span>
                                 </a>
+                            </li>
+                            <li class="{% if 'order' in request.path and 'catalog' not in request.path and 'tracking' not in request.path %}active{% endif %}">
+                                <a href="{% url 'order-list' %}"><i class="bi bi-cart3"></i><span>הזמנות</span></a>
                             </li>
                             <li>
                                 <a class="dropdown-item sb-brand-menu-item"
@@ -681,7 +684,7 @@
             resolvedValue = true;
             confirmModal.hide();
         });
-        
+
         confirmModalEl.addEventListener('hidden.bs.modal', function () {
             if (activeResolver) {
                 const fn = activeResolver;

@@ -188,7 +188,7 @@ def build_press_groups_data(items: List[Any]) -> List[Dict[str, Any]]:
         counter = grp.pop('counter', Counter())
         dims = [
             {'width': w, 'height': h, 'qty': qty}
-            for (w, h), qty in sorted(counter.items(), key=lambda x: (x[0][0], x[0][1]), reverse=True)
+            for (w, h), qty in sorted(counter.items(), key=lambda x: (x[0][1], x[0][0]))
         ]
         if dims:
             grp['dimensions'] = dims

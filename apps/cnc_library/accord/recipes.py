@@ -23,8 +23,23 @@ def _init_base_builder(ctx: RecipeContext) -> ProgramBuilder:
 def build_standard_door(ctx: RecipeContext) -> str:
     b = _init_base_builder(ctx)
     b.add_line(blocks.block_test(ctx.direction_num))
-    b.add_line(blocks.block_lock(ctx.lock, ctx.direction_num, position="DZ/2"))
+    b.add_line(blocks.block_lock(ctx.lock, ctx.direction_num))
     b.add_line(blocks.block_hinges(ctx.hinge, ctx.direction_num))
+    b.add_line(
+        blocks.block_optional(
+            category="Others",
+            template_name="Guillotine.pgm",
+            condition_param="guil",
+        )
+    )
+    b.add_line(
+        blocks.block_optional(
+            category="Others",
+            template_name="abloy_850.pgm",
+            top=1,
+            condition_param="ret",
+        )
+    )
     b.add_line(blocks.block_engraving(ctx.engraving, face=4))
     return b.build()
 
@@ -51,8 +66,18 @@ def build_safety_door(ctx: RecipeContext) -> str:
     return b.build()
 
 
+def build_sliding_door(ctx: RecipeContext) -> str:
+    b = _init_base_builder(ctx)
+    b.add_line(blocks.block_test(ctx.direction_num))
+    b.add_line(blocks.block_lock(ctx.lock, ctx.direction_num))
+    b.add_line(blocks.block_engraving(ctx.engraving, face=4))
+    return b.build()
+
+
 RECIPES: Dict[str, Callable[[RecipeContext], str]] = {
     "standard": build_standard_door,
     "hidden": build_hidden_door,
     "safety": build_safety_door,
+    "sliding": build_sliding_door,
+
 }

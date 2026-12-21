@@ -33,6 +33,7 @@ class EngineeringRulesConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     thickness: float = Field(default=4.0, ge=0)
+    default_wall: Optional[float] = Field(default=None, ge=0)
     frame_inner_height_reduction: float = Field(default=0.0, ge=0)
     frame_inner_width_reduction: float = Field(default=0.0, ge=0)
     leaf_top_clearance: float = Field(default=1.0, ge=0)
