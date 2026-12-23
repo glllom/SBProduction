@@ -847,14 +847,16 @@ class GroupSpecification(models.Model):
                 comments=self.comments,
             )
             for cust in self.customizers.all():
-                OrderItemsGroupCustomizer.objects.create(
+                OrderItemsGroupCustomizer.objects.update_or_create(
                     group=new_group,
                     customizer=cust.customizer,
-                    par1=cust.par1,
-                    par2=cust.par2,
-                    par3=cust.par3,
-                    par4=cust.par4,
-                    par5=cust.par5,
+                    defaults={
+                        'par1': cust.par1,
+                        'par2': cust.par2,
+                        'par3': cust.par3,
+                        'par4': cust.par4,
+                        'par5': cust.par5,
+                    },
                 )
             return new_group
 
