@@ -21,6 +21,7 @@ urlpatterns = [
 
     # Order Items Groups
     path('<int:order_pk>/groups/add/', views.OrderItemsGroupCreateView.as_view(), name='group-add'),
+    path('quick-create/', views.order_quick_create, name='order-quick-create'),
     path('groups/<int:pk>/edit/', views.OrderItemsGroupUpdateView.as_view(), name='group-edit'),
     path('groups/<int:pk>/delete/', views.OrderItemsGroupDeleteView.as_view(), name='group-delete'),
     path('groups/<int:pk>/duplicate/', views.group_duplicate, name='group-duplicate'),

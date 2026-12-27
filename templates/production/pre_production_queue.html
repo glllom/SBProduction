@@ -6,113 +6,285 @@
         <div class="sb-page-header d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
             <div>
                 <h2 class="sb-page-title mb-0">
-                    {% if stage == 'pending_approval' %}ממתין לאישור / מדידות{% else %}חדשות להורדה לייצור{% endif %}
-                </h2>
-                <p class="sb-page-subtitle mb-0">יעד טיפול: עד {{ sla_days }} ימי עבודה</p>
-            </div>
+                    {#                    {% if stage == 'pending_approval' %}ממתין לאישור / מדידות#}
+                    {#                    {% else %}הזמנות חדשות להורדה לייצור{% endif %}#}
+                הזמנות חדשות להורדה לייצור
+            </h2>
+            <p class="sb-page-subtitle mb-0">יעד טיפול: עד {{ sla_days }} ימי עבודה</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button"
+                    class="btn btn-sm {% if stage == 'new' %}btn-success{% else %}btn-primary{% endif %}"
+                    data-bs-toggle="modal"
+                    data-bs-target="#quickOrderModal"
+                    data-order-status="{% if stage == 'new' %}NEW{% else %}PENDING_APPROVAL{% endif %}"
+                    data-modal-title="{% if stage == 'new' %}פתיחת הזמנה חדשה (קבלן / עם מידות){% else %}פתיחת הזמנה (ממתין למדידות){% endif %}">
+                <i class="bi bi-plus-lg me-1"></i>הזמנה חדשה
+            </button>
             <a href="{% url 'dashboard' %}" class="btn btn-sm btn-outline-secondary">
                 <i class="bi bi-arrow-right me-1"></i>חזרה ללוח הבקרה
             </a>
         </div>
-        <!-- Stage tabs -->
-        <ul class="nav nav-tabs mb-3">
-            <li class="nav-item">
-                <a class="nav-link {% if stage == 'pending_approval' %}active fw-semibold{% endif %}"
-                   href="?stage=pending_approval{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">
-                    ממתין לאישור / מדידות
-                    <span class="badge text-bg-secondary rounded-pill ms-1">{{ kpi.pending_total }}</span>
-                    {% if kpi.pending_overdue %}
-                        <span class="badge text-bg-danger rounded-pill ms-1">{{ kpi.pending_overdue }} באיחור</span>
-                    {% endif %}
-                </a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link {% if stage == 'new' %}active fw-semibold{% endif %}"
-                   href="?stage=new{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">
-                    חדשות להורדה לייצור
-                    <span class="badge text-bg-secondary rounded-pill ms-1">{{ kpi.new_total }}</span>
-                    {% if kpi.new_overdue %}
-                        <span class="badge text-bg-danger rounded-pill ms-1">{{ kpi.new_overdue }} באיחור</span>
-                    {% endif %}
-                </a>
-            </li>
-        </ul>
-        <!-- Filters -->
-        <form method="get" class="row g-2 align-items-center mb-3">
-            <input type="hidden" name="stage" value="{{ stage }}">
-            <div class="col-12 col-sm-5 col-md-4">
-                <input type="text"
-                       name="q"
-                       value="{{ search_q }}"
-                       class="form-control form-control-sm"
-                       placeholder="חיפוש לפי מספר הזמנה או לקוח...">
-            </div>
-            <div class="col-auto">
-                <div class="form-check">
-                    <input class="form-check-input"
-                           type="checkbox"
-                           id="onlyOverdue"
-                           name="only_overdue"
-                           value="1"
-                           {% if only_overdue %}checked{% endif %}
-                           onchange="this.form.submit()">
-                    <label class="form-check-label small" for="onlyOverdue">הצג רק הזמנות באיחור</label>
-                </div>
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-sm btn-primary">סנן</button>
-            </div>
-        </form>
-        <!-- Orders table -->
-        <div class="card overflow-hidden">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>הזמנה</th>
-                            <th>לקוח</th>
-                            <th>{% if stage == 'pending_approval' %}תאריך פתיחה{% else %}תאריך אישור{% endif %}</th>
-                            <th>יעד טיפול</th>
-                            <th>סטטוס SLA</th>
-                            <th>קבוצות / דלתות</th>
-                            <th>הערות</th>
-                            <th class="text-end">פעולות</th>
+    </div>
+    <!-- Stage tabs -->
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <a class="nav-link {% if stage == 'pending_approval' %}active fw-semibold{% endif %}"
+               href="?stage=pending_approval{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">
+                ממתין לאישור / מדידות
+                <span class="badge text-bg-secondary rounded-pill ms-1">{{ kpi.pending_total }}</span>
+                {% if kpi.pending_overdue %}
+                    <span class="badge text-bg-danger rounded-pill ms-1">{{ kpi.pending_overdue }} באיחור</span>
+                {% endif %}
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if stage == 'new' %}active fw-semibold{% endif %}"
+               href="?stage=new{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">
+                מאושר לייצור
+                <span class="badge text-bg-secondary rounded-pill ms-1">{{ kpi.new_total }}</span>
+                {% if kpi.new_overdue %}
+                    <span class="badge text-bg-danger rounded-pill ms-1">{{ kpi.new_overdue }} באיחור</span>
+                {% endif %}
+            </a>
+        </li>
+    </ul>
+    <!-- Filters -->
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+        <div style="min-width: 260px; max-width: 340px;" class="flex-grow-1">
+            <input type="text"
+                   id="queueSearch"
+                   value="{{ search_q }}"
+                   class="form-control form-control-sm"
+                   placeholder="חיפוש לפי מספר הזמנה או לקוח...">
+        </div>
+        <label class="d-inline-flex align-items-center gap-2 mb-0 small user-select-none"
+               for="onlyOverdue"
+               style="cursor: pointer">
+            <input class="form-check-input m-0 float-none"
+                   type="checkbox"
+                   id="onlyOverdue"
+                   {% if only_overdue %}checked{% endif %}>
+            <span>הצג רק הזמנות באיחור</span>
+        </label>
+    </div>
+    <!-- Orders table -->
+    <div class="card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0"
+                   style="table-layout: fixed;
+                          min-width: 1050px">
+                <colgroup>
+                    <!-- Fixed column widths prevent header shifting during client-side filtering -->
+                    <col style="width: 100px;">
+                    <col style="width: 16%;">
+                    <col style="width: 115px;">
+                    <col style="width: 115px;">
+                    <col style="width: 125px;">
+                    <col style="width: 135px;">
+                    <col>
+                    <col style="width: 200px;">
+                </colgroup>
+                <thead class="table-light">
+                    <tr>
+                        <th>הזמנה</th>
+                        <th>לקוח</th>
+                        <th>{% if stage == 'pending_approval' %}תאריך פתיחה{% else %}תאריך אישור{% endif %}</th>
+                        <th>יעד טיפול</th>
+                        <th>זמן לטיפול</th>
+                        <th>קבוצות / דלתות</th>
+                        <th>הערות</th>
+                        <th class="text-end">פעולות</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr class="queue-order-row"
+                            data-overdue="{% if row.is_overdue %}1{% else %}0{% endif %}"
+                            data-search="{{ row.order.order_number|lower }} {{ row.order.customer|default:''|lower }}">
+                            <td class="fw-bold">
+                                <a href="{{ row.order_url }}" class="text-decoration-none">{{ row.order.order_number }}</a>
+                            </td>
+                            <td class="text-truncate" title="{{ row.order.customer|default:'' }}">{{ row.order.customer|default:"-" }}</td>
+                            <td class="small">{{ row.base_date|date:"d/m/Y" }}</td>
+                            <td class="small {% if row.is_overdue %}text-danger fw-bold{% else %}fw-semibold{% endif %}">
+                                {{ row.deadline|date:"d/m/Y" }}
+                            </td>
+                            <td>
+                                <span class="badge text-bg-{{ row.severity }} rounded-pill">{{ row.sla_label }}</span>
+                            </td>
+                            <td class="small">{{ row.groups_count }} קב' / {{ row.active_doors }} דלתות</td>
+                            <td class="small text-muted text-truncate"
+                                title="{{ row.order.comments|default:'' }}">{{ row.order.comments|default:"-" }}</td>
+                            <td class="text-end text-nowrap">
+                                {% if stage == 'pending_approval' and row.approve_url %}
+                                    <form action="{{ row.approve_url }}" method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-success">
+                                            <i class="bi bi-check2-circle me-1"></i>אושר לייצור
+                                        </button>
+                                    </form>
+                                {% endif %}
+                                <a href="{{ row.order_url }}" class="btn btn-sm btn-outline-primary">פתח</a>
+                            </td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        {% for row in rows %}
-                            <tr class="{% if row.is_overdue %}table-danger{% endif %}">
-                                <td class="fw-bold">
-                                    <a href="{{ row.order_url }}" class="text-decoration-none">{{ row.order.order_number }}</a>
-                                </td>
-                                <td>{{ row.order.customer|default:"-" }}</td>
-                                <td class="small">{{ row.base_date|date:"d/m/Y" }}</td>
-                                <td class="small fw-semibold">{{ row.deadline|date:"d/m/Y" }}</td>
-                                <td>
-                                    <span class="badge text-bg-{{ row.severity }} rounded-pill">{{ row.sla_label }}</span>
-                                </td>
-                                <td class="small">{{ row.groups_count }} קב' / {{ row.active_doors }} דלתות</td>
-                                <td class="small text-muted">{{ row.order.comments|default:"-"|truncatechars:60 }}</td>
-                                <td class="text-end text-nowrap">
-                                    {% if stage == 'pending_approval' and row.approve_url %}
-                                        <form action="{{ row.approve_url }}" method="post" class="d-inline">
-                                            {% csrf_token %}
-                                            <button type="submit" class="btn btn-sm btn-success">
-                                                <i class="bi bi-check2-circle me-1"></i>אושר לעבודה
-                                            </button>
-                                        </form>
-                                    {% endif %}
-                                    <a href="{{ row.order_url }}" class="btn btn-sm btn-outline-primary">פתח</a>
-                                </td>
-                            </tr>
-                        {% empty %}
-                            <tr>
-                                <td colspan="8" class="text-center text-muted py-4">אין הזמנות להצגה בתור זה.</td>
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+                    {% empty %}
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-4">אין הזמנות להצגה בתור זה.</td>
+                        </tr>
+                    {% endfor %}
+                    <tr id="noFilterMatchesRow" class="d-none">
+                        <td colspan="8" class="text-center text-muted py-4">אין הזמנות תואמות לסינון.</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
+</div>
+<!-- Quick order creation modal -->
+<div class="modal fade"
+     id="quickOrderModal"
+     tabindex="-1"
+     aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content" dir="rtl">
+            <form id="quickOrderForm"
+                  action="{% url 'order-quick-create' %}"
+                  method="post">
+                {% csrf_token %}
+                <input type="hidden"
+                       name="status"
+                       id="quickOrderStatus"
+                       value="{% if stage == 'new' %}NEW{% else %}PENDING_APPROVAL{% endif %}">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold" id="quickOrderModalTitle">פתיחת הזמנה</h6>
+                    <button type="button"
+                            class="btn-close ms-0 me-auto"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="quickOrderError" class="alert alert-danger py-2 small d-none"></div>
+                    <div class="mb-3">
+                        <label for="quickOrderNumber" class="form-label small fw-semibold">מספר הזמנה</label>
+                        <input type="text"
+                               class="form-control"
+                               id="quickOrderNumber"
+                               name="order_number"
+                               required>
+                    </div>
+                    <div class="mb-0">
+                        <label for="quickOrderCustomer" class="form-label small fw-semibold">שם לקוח</label>
+                        <input type="text"
+                               class="form-control"
+                               id="quickOrderCustomer"
+                               name="customer"
+                               required>
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            data-bs-dismiss="modal">ביטול</button>
+                    <button type="submit" class="btn btn-sm btn-primary" id="quickOrderSubmit">צור הזמנה</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            // Instant client-side filtering for overdue toggle and search input.
+            const searchInput = document.getElementById('queueSearch');
+            const onlyOverdueCheckbox = document.getElementById('onlyOverdue');
+            const queueRows = Array.from(document.querySelectorAll('.queue-order-row'));
+            const noMatchesRow = document.getElementById('noFilterMatchesRow');
+
+            function applyQueueFilters() {
+                const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+                const overdueOnly = Boolean(onlyOverdueCheckbox && onlyOverdueCheckbox.checked);
+                let visibleCount = 0;
+
+                queueRows.forEach(function (row) {
+                    const isOverdue = row.getAttribute('data-overdue') === '1';
+                    const haystack = (row.getAttribute('data-search') || '').toLowerCase();
+                    const isVisible = (!overdueOnly || isOverdue) && (!query || haystack.includes(query));
+
+                    row.classList.toggle('d-none', !isVisible);
+                    if (isVisible) visibleCount += 1;
+                });
+
+                if (noMatchesRow && queueRows.length > 0) {
+                    noMatchesRow.classList.toggle('d-none', visibleCount > 0);
+                }
+            }
+
+            if (onlyOverdueCheckbox) {
+                onlyOverdueCheckbox.addEventListener('change', applyQueueFilters);
+            }
+            if (searchInput) {
+                searchInput.addEventListener('input', applyQueueFilters);
+            }
+            applyQueueFilters();
+
+            // Quick order creation modal logic.
+            const modalEl = document.getElementById('quickOrderModal');
+            const form = document.getElementById('quickOrderForm');
+            const statusInput = document.getElementById('quickOrderStatus');
+            const titleEl = document.getElementById('quickOrderModalTitle');
+            const errorEl = document.getElementById('quickOrderError');
+            const numberInput = document.getElementById('quickOrderNumber');
+            const submitBtn = document.getElementById('quickOrderSubmit');
+
+            if (!modalEl || !form) return;
+
+            modalEl.addEventListener('show.bs.modal', function (event) {
+                const trigger = event.relatedTarget;
+                form.reset();
+                submitBtn.disabled = false;
+                errorEl.classList.add('d-none');
+                errorEl.textContent = '';
+
+                if (trigger) {
+                    statusInput.value = trigger.getAttribute('data-order-status') || 'PENDING_APPROVAL';
+                    titleEl.textContent = trigger.getAttribute('data-modal-title') || 'פתיחת הזמנה';
+                }
+            });
+
+            modalEl.addEventListener('shown.bs.modal', function () {
+                numberInput.focus();
+            });
+
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                errorEl.classList.add('d-none');
+                submitBtn.disabled = true;
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        body: new FormData(form),
+                        headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    });
+                    const data = await response.json();
+
+                    if (!response.ok || data.status !== 'ok') {
+                        errorEl.textContent = data.message || 'שגיאה ביצירת ההזמנה.';
+                        errorEl.classList.remove('d-none');
+                        submitBtn.disabled = false;
+                        return;
+                    }
+
+                    window.location.href = data.redirect_url;
+                } catch (err) {
+                    errorEl.textContent = 'שגיאת תקשורת עם השרת.';
+                    errorEl.classList.remove('d-none');
+                    submitBtn.disabled = false;
+                }
+            });
+        });
+    </script>
 {% endblock %}
