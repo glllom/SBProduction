@@ -1,7 +1,7 @@
 import json
 from typing import cast
-from django.utils import timezone
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ObjectDoesNotExist
@@ -10,14 +10,16 @@ from django.db.models import Q
 from django.http import JsonResponse, HttpRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy, reverse
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, TemplateView, DeleteView
 from django.views.generic.base import View
 from django.views.generic.edit import FormMixin
 from rest_framework import viewsets, permissions
 
-from apps.orders.utils import add_israeli_working_days
 from apps.catalog.models import ProductFamily, Series, ProductType
+from apps.orders.utils import add_israeli_working_days
 from apps.production.dashboard_modules import get_dashboard_card_badges
 from .forms import OrderForm, OrderItemsGroupForm, OrderItemForm
 from .models import (
@@ -366,7 +368,7 @@ class OrderHeaderUpdateView(LoginRequiredMixin, UpdateView):
                 user=self.request.user,
                 reason='שינוי ידית',
             )
-            
+
         changed_fields = form.changed_data
         if 'order_number' in changed_fields:
             from apps.production.models import DoorLabel
@@ -871,7 +873,6 @@ class GroupSpecificationViewSet(viewsets.ModelViewSet):
         serializer.save(created_by=self.request.user)
 
 
-
 @login_required
 @require_POST
 def order_approve_for_production(request, pk):
@@ -897,3 +898,50 @@ def order_approve_for_production(request, pk):
         new_value=OrderStatus.NEW,
     )
     return redirect('order-detail', pk=pk)
+
+
+@login_required
+@require_POST
+def order_quick_create(request):
+    """Quickly create an order with minimal fields in PENDING_APPROVAL or NEW status."""
+    order_number = (request.POST.get('order_number') or '').strip()
+    customer = (request.POST.get('customer') or '').strip()
+    target_status = (request.POST.get('status') or OrderStatus.PENDING_APPROVAL).strip()
+    next_url = (request.POST.get('next') or '').strip()
+
+    if target_status not in (OrderStatus.PENDING_APPROVAL, OrderStatus.NEW):
+        target_status = OrderStatus.PENDING_APPROVAL
+
+    if not order_number:
+        return JsonResponse({'status': 'error', 'message': 'יש להזין מספר הזמנה.'}, status=400)
+
+    if not customer:
+        return JsonResponse({'status': 'error', 'message': 'יש להזין שם לקוח.'}, status=400)
+
+    if Order.objects.filter(order_number=order_number).exists():
+        return JsonResponse(
+            {'status': 'error', 'message': f'הזמנה מספר {order_number} כבר קיימת במערכת.'},
+            status=400,
+        )
+
+    order = Order.objects.create(
+        order_number=order_number,
+        customer=customer,
+        status=target_status,
+        approved_at=timezone.now() if target_status == OrderStatus.NEW else None,
+    )
+
+    if target_status == OrderStatus.NEW:
+        redirect_url = reverse('order-detail', kwargs={'pk': order.pk})
+    else:
+        messages.success(request, f'הזמנה {order.order_number} ({order.customer}) נוספה לתור ממתין לאישור.')
+        if next_url and url_has_allowed_host_and_scheme(
+                next_url,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+        ):
+            redirect_url = next_url
+        else:
+            redirect_url = reverse('dashboard')
+
+    return JsonResponse({'status': 'ok', 'order_id': order.id, 'redirect_url': redirect_url})

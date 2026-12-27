@@ -40,6 +40,12 @@ ACTIVE_GROUP_EXCLUDE_STATES = (OrderItemsGroup.ProductionState.CANCELED,)
 AT_RISK_DAYS = 3
 PRE_PRODUCTION_SLA_DAYS = 2
 
+PRODUCTION_EXCLUDE_STATUSES = (
+    OrderStatus.PENDING_APPROVAL,
+    OrderStatus.COMPLETED,
+    OrderStatus.CANCELED,
+)
+
 
 def _safe_reverse(candidates: tuple[str, ...], args=None, fallback: str = '') -> str:
     """מנסה לייצר כתובת URL מרשימת שמות אפשריים ללא קריסה (NoReverseMatch)."""
@@ -157,25 +163,27 @@ def _collect_order_progress_summary(order_ids: list[int]) -> dict[int, dict]:
 # 0. מונים חיים לכרטיסי לוח הבקרה הראשי (Dashboard)
 # ==============================================================================
 
+
 def get_dashboard_card_badges() -> dict:
-    """מחזיר נתוני סיכום קלים לתצוגה על כרטיסי לוח הבקרה הראשי."""
+    """Return lightweight summary metrics for the main dashboard cards."""
     today = timezone.localdate()
     active_orders = Order.objects.exclude(status__in=ACTIVE_ORDER_EXCLUDE_STATUSES)
+    production_orders = Order.objects.exclude(status__in=PRODUCTION_EXCLUDE_STATUSES)
 
-    delayed_count = active_orders.filter(completion_date__lt=today).count()
-    at_risk_count = active_orders.filter(
+    delayed_count = production_orders.filter(completion_date__lt=today).count()
+    at_risk_count = production_orders.filter(
         completion_date__gte=today,
         completion_date__lte=today + timedelta(days=AT_RISK_DAYS),
     ).count()
 
     warehouse_drafts = OrderWarehouseSlip.objects.filter(
         state=OrderWarehouseSlip.State.DRAFT,
-    ).exclude(order__status__in=ACTIVE_ORDER_EXCLUDE_STATUSES).count()
+    ).exclude(order__status__in=PRODUCTION_EXCLUDE_STATUSES).count()
 
     warehouse_unprinted = OrderWarehouseSlip.objects.filter(
         state=OrderWarehouseSlip.State.LOCKED,
         print_count=0,
-    ).exclude(order__status__in=ACTIVE_ORDER_EXCLUDE_STATUSES).count()
+    ).exclude(order__status__in=PRODUCTION_EXCLUDE_STATUSES).count()
 
     active_doors = (
         OrderItem.objects.filter(state=OrderItem.ItemState.ACTIVE)
@@ -183,7 +191,7 @@ def get_dashboard_card_badges() -> dict:
             OrderItemsGroup.ProductionState.CANCELED,
             OrderItemsGroup.ProductionState.COMPLETED,
         ])
-        .exclude(group__order__status__in=ACTIVE_ORDER_EXCLUDE_STATUSES)
+        .exclude(group__order__status__in=PRODUCTION_EXCLUDE_STATUSES)
         .count()
     )
 
@@ -784,6 +792,7 @@ def pre_production_queue_view(request):
     if stage not in ('pending_approval', 'new'):
         stage = 'pending_approval'
 
+    # Passed to the template as initial state for instant client-side filtering.
     only_overdue = request.GET.get('only_overdue') in ('1', 'true', 'on')
     search_q = (request.GET.get('q') or '').strip()
 
@@ -804,11 +813,6 @@ def pre_production_queue_view(request):
         )
         .order_by('created_at', 'id')
     )
-
-    if search_q:
-        orders_qs = orders_qs.filter(
-            Q(order_number__icontains=search_q) | Q(customer__icontains=search_q)
-        )
 
     kpi = {
         'pending_total': 0,
@@ -840,8 +844,6 @@ def pre_production_queue_view(request):
                 kpi['new_overdue'] += 1
 
         if order.status != target_status:
-            continue
-        if only_overdue and not is_overdue:
             continue
 
         if is_overdue:

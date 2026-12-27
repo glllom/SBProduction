@@ -62,11 +62,11 @@
         </div>
         <!-- ממתין לאישור / מדידות -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <a href="{% url 'production:pre-production-queue' %}?stage=pending_approval"
-               class="text-decoration-none d-block h-100">
-                <div class="card h-100 sb-module-card {% if badges.pending_approval_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <div class="d-flex align-items-center gap-3 mb-3">
+            <div class="card h-100 sb-module-card {% if badges.pending_approval_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
+                <div class="card-body p-4 d-flex flex-column">
+                    <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                        <a href="{% url 'production:pre-production-queue' %}?stage=pending_approval"
+                           class="d-flex align-items-center gap-3 text-decoration-none">
                             <span class="sb-stat-icon {% if badges.pending_approval_overdue %}sb-danger{% else %}sb-accent{% endif %}">
                                 <i class="bi bi-rulers"></i>
                             </span>
@@ -74,31 +74,41 @@
                                 <div class="text-muted small fw-semibold">טרום ייצור</div>
                                 <h5 class="mb-0 text-dark">ממתין לאישור / מדידות</h5>
                             </div>
-                        </div>
-                        <p class="text-muted small mb-4">הזמנות שנפתחו וממתינות למדידה ואישור מכירות (יעד: 2 ימי עבודה).</p>
-                        <div class="mt-auto d-flex justify-content-between align-items-center">
-                            <span class="{% if badges.pending_approval_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold">
-                                כניסה לתור <i class="bi bi-arrow-left"></i>
-                            </span>
-                            {% if badges.pending_approval_overdue %}
-                                <span class="badge text-bg-danger rounded-pill">{{ badges.pending_approval_overdue }} באיחור</span>
-                            {% elif badges.pending_approval_total %}
-                                <span class="badge text-bg-light border rounded-pill">{{ badges.pending_approval_total }} ממתינות</span>
-                            {% else %}
-                                <span class="badge text-bg-success rounded-pill">תקין</span>
-                            {% endif %}
-                        </div>
+                        </a>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary flex-shrink-0"
+                                data-bs-toggle="modal"
+                                data-bs-target="#quickOrderModal"
+                                data-order-status="PENDING_APPROVAL"
+                                data-modal-title="פתיחת הזמנה (ממתין למדידות)"
+                                title="פתיחת הזמנה חדשה לפני מדידות">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                    </div>
+                    <p class="text-muted small mb-4">הזמנות שנפתחו וממתינות למדידה ואישור מכירות (יעד: 2 ימי עבודה).</p>
+                    <div class="mt-auto d-flex justify-content-between align-items-center">
+                        <a href="{% url 'production:pre-production-queue' %}?stage=pending_approval"
+                           class="{% if badges.pending_approval_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold text-decoration-none">
+                            כניסה לתור <i class="bi bi-arrow-left"></i>
+                        </a>
+                        {% if badges.pending_approval_overdue %}
+                            <span class="badge text-bg-danger rounded-pill">{{ badges.pending_approval_overdue }} באיחור</span>
+                        {% elif badges.pending_approval_total %}
+                            <span class="badge text-bg-light border rounded-pill">{{ badges.pending_approval_total }} ממתינות</span>
+                        {% else %}
+                            <span class="badge text-bg-success rounded-pill">תקין</span>
+                        {% endif %}
                     </div>
                 </div>
-            </a>
+            </div>
         </div>
         <!-- הזמנות חדשות להורדה -->
         <div class="col-12 col-sm-6 col-xl-3">
-            <a href="{% url 'production:pre-production-queue' %}?stage=new"
-               class="text-decoration-none d-block h-100">
-                <div class="card h-100 sb-module-card {% if badges.new_orders_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <div class="d-flex align-items-center gap-3 mb-3">
+            <div class="card h-100 sb-module-card {% if badges.new_orders_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
+                <div class="card-body p-4 d-flex flex-column">
+                    <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                        <a href="{% url 'production:pre-production-queue' %}?stage=new"
+                           class="d-flex align-items-center gap-3 text-decoration-none">
                             <span class="sb-stat-icon {% if badges.new_orders_overdue %}sb-danger{% else %}sb-success{% endif %}">
                                 <i class="bi bi-clipboard-check"></i>
                             </span>
@@ -106,23 +116,33 @@
                                 <div class="text-muted small fw-semibold">טרום ייצור</div>
                                 <h5 class="mb-0 text-dark">חדשות להורדה לייצור</h5>
                             </div>
-                        </div>
-                        <p class="text-muted small mb-4">הזמנות מאושרות בסטטוס חדש שטרם הורדו לייצור (יעד: 2 ימי עבודה).</p>
-                        <div class="mt-auto d-flex justify-content-between align-items-center">
-                            <span class="{% if badges.new_orders_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold">
-                                כניסה לתור <i class="bi bi-arrow-left"></i>
-                            </span>
-                            {% if badges.new_orders_overdue %}
-                                <span class="badge text-bg-danger rounded-pill">{{ badges.new_orders_overdue }} באיחור</span>
-                            {% elif badges.new_orders_total %}
-                                <span class="badge text-bg-light border rounded-pill">{{ badges.new_orders_total }} לטיפול</span>
-                            {% else %}
-                                <span class="badge text-bg-success rounded-pill">תקין</span>
-                            {% endif %}
-                        </div>
+                        </a>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-success flex-shrink-0"
+                                data-bs-toggle="modal"
+                                data-bs-target="#quickOrderModal"
+                                data-order-status="NEW"
+                                data-modal-title="פתיחת הזמנה חדשה (קבלן / עם מידות)"
+                                title="פתיחת הזמנה ישירות בסטטוס חדש">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                    </div>
+                    <p class="text-muted small mb-4">הזמנות מאושרות בסטטוס חדש שטרם הורדו לייצור (יעד: 2 ימי עבודה).</p>
+                    <div class="mt-auto d-flex justify-content-between align-items-center">
+                        <a href="{% url 'production:pre-production-queue' %}?stage=new"
+                           class="{% if badges.new_orders_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold text-decoration-none">
+                            כניסה לתור <i class="bi bi-arrow-left"></i>
+                        </a>
+                        {% if badges.new_orders_overdue %}
+                            <span class="badge text-bg-danger rounded-pill">{{ badges.new_orders_overdue }} באיחור</span>
+                        {% elif badges.new_orders_total %}
+                            <span class="badge text-bg-light border rounded-pill">{{ badges.new_orders_total }} לטיפול</span>
+                        {% else %}
+                            <span class="badge text-bg-success rounded-pill">תקין</span>
+                        {% endif %}
                     </div>
                 </div>
-            </a>
+            </div>
         </div>
         {% if user.is_staff %}
             <!-- הגדרות וקטלוג -->
@@ -260,4 +280,115 @@
             </div>
         {% endif %}
     </div>
+    <!-- Quick order creation modal -->
+    <div class="modal fade"
+         id="quickOrderModal"
+         tabindex="-1"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content" dir="rtl">
+                <form id="quickOrderForm"
+                      action="{% url 'order-quick-create' %}"
+                      method="post">
+                    {% csrf_token %}
+                    <input type="hidden"
+                           name="status"
+                           id="quickOrderStatus"
+                           value="PENDING_APPROVAL">
+                    <div class="modal-header py-2">
+                        <h6 class="modal-title fw-bold" id="quickOrderModalTitle">פתיחת הזמנה</h6>
+                        <button type="button"
+                                class="btn-close ms-0 me-auto"
+                                data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="quickOrderError" class="alert alert-danger py-2 small d-none"></div>
+                        <div class="mb-3">
+                            <label for="quickOrderNumber" class="form-label small fw-semibold">מספר הזמנה</label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="quickOrderNumber"
+                                   name="order_number"
+                                   required>
+                        </div>
+                        <div class="mb-0">
+                            <label for="quickOrderCustomer" class="form-label small fw-semibold">שם לקוח</label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="quickOrderCustomer"
+                                   name="customer"
+                                   required>
+                        </div>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-bs-dismiss="modal">ביטול</button>
+                        <button type="submit" class="btn btn-sm btn-primary" id="quickOrderSubmit">צור הזמנה</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+{% block extra_js %}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const modalEl = document.getElementById('quickOrderModal');
+            const form = document.getElementById('quickOrderForm');
+            const statusInput = document.getElementById('quickOrderStatus');
+            const titleEl = document.getElementById('quickOrderModalTitle');
+            const errorEl = document.getElementById('quickOrderError');
+            const numberInput = document.getElementById('quickOrderNumber');
+            const submitBtn = document.getElementById('quickOrderSubmit');
+
+            if (!modalEl || !form) return;
+
+            modalEl.addEventListener('show.bs.modal', function (event) {
+                const trigger = event.relatedTarget;
+                form.reset();
+                submitBtn.disabled = false;
+                errorEl.classList.add('d-none');
+                errorEl.textContent = '';
+
+                if (trigger) {
+                    statusInput.value = trigger.getAttribute('data-order-status') || 'PENDING_APPROVAL';
+                    titleEl.textContent = trigger.getAttribute('data-modal-title') || 'פתיחת הזמנה';
+                }
+            });
+
+            modalEl.addEventListener('shown.bs.modal', function () {
+                numberInput.focus();
+            });
+
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                errorEl.classList.add('d-none');
+                submitBtn.disabled = true;
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        body: new FormData(form),
+                        headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    });
+                    const data = await response.json();
+
+                    if (!response.ok || data.status !== 'ok') {
+                        errorEl.textContent = data.message || 'שגיאה ביצירת ההזמנה.';
+                        errorEl.classList.remove('d-none');
+                        submitBtn.disabled = false;
+                        return;
+                    }
+
+                    window.location.href = data.redirect_url;
+                } catch (err) {
+                    errorEl.textContent = 'שגיאת תקשורת עם השרת.';
+                    errorEl.classList.remove('d-none');
+                    submitBtn.disabled = false;
+                }
+            });
+        });
+    </script>
 {% endblock %}
