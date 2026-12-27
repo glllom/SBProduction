@@ -1,0 +1,274 @@
+<div class="station-report-section verification-report" dir="rtl">
+    <style>
+        .verification-report .verif-group-block {
+            margin-bottom: 14px;
+        }
+
+        .verification-report .verif-group-header {
+            break-inside: avoid;
+            page-break-inside: avoid;
+            background-color: #f8f9fa;
+            border: 1px solid #000;
+            border-bottom: 0;
+            padding: 6px 10px;
+        }
+
+        .verification-report .verif-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 0.86rem;
+        }
+
+        .verification-report .verif-table thead {
+            display: table-header-group;
+        }
+
+        .verification-report .verif-table tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .verification-report .verif-table th,
+        .verification-report .verif-table td {
+            border: 1px solid #000 !important;
+            padding: 3px 5px !important;
+            vertical-align: middle;
+        }
+
+        .verification-report .verif-table thead th {
+            background-color: #e9ecef !important;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .verification-report .verif-order-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 18px;
+            font-size: 0.88rem;
+            padding: 6px 10px;
+            border: 1px solid #adb5bd;
+            background-color: #fcfcfc;
+            margin-bottom: 10px;
+        }
+    </style>
+    <!-- Report header -->
+    <div class="d-flex justify-content-between align-items-center report-header mb-2 pb-2 border-bottom border-dark">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge text-bg-dark fs-6 px-3 py-2">{{ report_label|default:"" }}</span>
+            {% if stage_label %}
+                <span class="text-danger fw-bold">{{ stage_label }}</span>
+            {% endif %}
+            {% include "production/includes/_special_detail_badge.html" %}
+        </div>
+        <div class="fs-5">
+            הזמנה: <span class="fw-bold">{{ order.order_number }}</span>
+            {% if batches_label %}
+                <span class="text-secondary fs-6 fst-italic">[{{ batches_label }}]</span>
+            {% endif %}
+        </div>
+        <div>לקוח: <strong>{{ order.customer|default:"-" }}</strong></div>
+        <div class="small text-end">
+            {% if order.completion_date %}
+                <div>תאריך סיום: <strong>{{ order.completion_date|date:"d/m/Y" }}</strong></div>
+            {% endif %}
+            {% if order.painting_completion_date %}
+                <div>יעד צביעה: <strong>{{ order.painting_completion_date|date:"d/m/Y" }}</strong></div>
+            {% endif %}
+        </div>
+        {% if order_qr %}
+            <div class="d-flex flex-column align-items-center">
+                <img src="data:image/svg+xml;base64,{{ order_qr }}"
+                     alt="QR"
+                     style="width: 42px;
+                            height: 42px">
+            </div>
+        {% endif %}
+    </div>
+    <!-- Order-level summary -->
+    <div class="verif-order-meta">
+        {% if order.series %}
+            <span><strong>סדרה:</strong> {{ order.series.name }}</span>
+        {% endif %}
+        {% if order.front %}
+            <span><strong>חזית:</strong> {{ order.front.name }}</span>
+        {% endif %}
+        <span><strong>ידית:</strong> {{ order.handle.name|default:"ללא" }}</span>
+        {% if order.color_panel_outside or order.color_panel_inside %}
+            <span>
+                <strong>צבע כנף (הזמנה):</strong>
+                {% if order.color_panel_inside and order.color_panel_inside != order.color_panel_outside %}
+                    חוץ: {{ order.color_panel_outside|default:"-" }} | פנים: {{ order.color_panel_inside }}
+                {% else %}
+                    {{ order.color_panel_outside|default:order.color_panel_inside }}
+                {% endif %}
+            </span>
+        {% endif %}
+        {% if order.color_frames %}
+            <span><strong>צבע משקופים (הזמנה):</strong> {{ order.color_frames }}</span>
+        {% endif %}
+        {% if order.comments %}
+            <span class="w-100 border-top pt-1 mt-1">
+                <strong>הערות להזמנה:</strong> {{ order.comments }}
+            </span>
+        {% endif %}
+        {% if station_comment %}
+            <span class="w-100 text-danger">
+                <strong>הערות לביקורת:</strong> {{ station_comment }}
+            </span>
+        {% endif %}
+    </div>
+    <!-- Door groups -->
+    {% for grp in groups_data %}
+        <div class="verif-group-block">
+            <!-- Group subheader: door model, paint, hardware, customizers -->
+            <div class="verif-group-header">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fs-5 fw-bold">{{ grp.product_name }}</span>
+                        {% if grp.product_code %}
+                            <span class="badge text-bg-secondary">{{ grp.product_code }}</span>
+                        {% endif %}
+                        {% if grp.series_name %}
+                            <span class="small"><strong>סדרה:</strong> {{ grp.series_name }}</span>
+                        {% endif %}
+                        {% if grp.front_name %}
+                            <span class="small"><strong>חזית:</strong> {{ grp.front_name }}</span>
+                        {% endif %}
+                        {% if grp.frame_name %}
+                            <span class="small"><strong>משקוף:</strong> {{ grp.frame_name }}</span>
+                        {% endif %}
+                        {% if grp.is_split_installation %}
+                            <span class="badge text-bg-warning">התקנה מפוצלת</span>
+                        {% endif %}
+                        {% if grp.is_special_detail %}
+                            <span class="badge text-bg-danger">פרט מיוחד</span>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex align-items-center gap-2 small">
+                        {% if grp.batch_number %}
+                            <span class="badge text-bg-light border">מנה {{ grp.batch_number }}</span>
+                        {% endif %}
+                        <span class="badge text-bg-dark">{{ grp.items_count }} יח'</span>
+                    </div>
+                </div>
+                <!-- Paint & hardware line -->
+                <div class="d-flex flex-wrap gap-3 mt-1 pt-1 border-top small">
+                    <span>
+                        <strong>מנעול:</strong>
+                        <span class="text-danger fw-bold">{{ grp.lock_names_display }}</span>
+                    </span>
+                    <span>
+                        <strong>צירים:</strong>
+                        <span class="text-danger fw-bold">{{ grp.hinge_names_display }}</span>
+                    </span>
+                    {% if grp.panel_paint %}
+                        <span><strong>גמר/צבע כנף:</strong> {{ grp.panel_paint }}</span>
+                    {% endif %}
+                    {% if grp.frame_paint %}
+                        <span><strong>גמר/צבע משקוף:</strong> {{ grp.frame_paint }}</span>
+                    {% endif %}
+                </div>
+                <!-- Customizers line -->
+                {% if grp.customizers %}
+                    <div class="mt-1 pt-1 border-top small">
+                        <strong>קסטומייזרים:</strong>
+                        {% for cmz in grp.customizers %}
+                            <span class="me-2">
+                                <span class="fw-bold text-primary">{{ cmz.name }}</span>{% if cmz.params %}
+                                <span class="text-dark"> ({% for p in cmz.params %}{{ p.label }}:
+                                    <span class="{% if p.is_custom %}text-danger fw-bold{% endif %}">{{ p.value }}</span>
+                                    {% if not forloop.last %}, {% endif %}{% endfor %})</span>{% endif %}
+                    </span>{% if not forloop.last %}<span class="text-muted">|</span>{% endif %}
+    {% endfor %}
+</div>
+{% endif %}
+</div>
+<!-- Doors measurement & hardware table -->
+<table class="table table-sm table-bordered mb-0 verif-table text-center">
+    <colgroup>
+        <col style="width: 4%;">
+        <col style="width: 11%;">
+        <col style="width: 8%;">
+        <col style="width: 6%;">
+        <col style="width: 6%;">
+        <col style="width: 10%;">
+        <col style="width: 6%;">
+        <col style="width: 11%;">
+        <col style="width: 18%;">
+        <col>
+    </colgroup>
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>מיקום</th>
+            <th>רוחב</th>
+            <th>גובה</th>
+            <th>משקוף</th>
+            <th>פתיחה</th>
+            <th>רווח נוסף</th>
+            <th>מנעול (גובה)</th>
+            <th>צירים (גבהים)</th>
+            <th>הערה</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in grp.items %}
+            <tr>
+                <td class="fw-bold">{{ item.mark }}</td>
+                <td class="text-start">{{ item.place }}</td>
+                <td class="fw-semibold" dir="ltr">
+                    {% if item.width_bottom %}
+                        {{ item.width }} \ {{ item.width_bottom }}
+                    {% else %}
+                        {{ item.width }}
+                    {% endif %}
+                </td>
+                <td class="fw-semibold">{{ item.height }}</td>
+                <td>{{ item.wall }}</td>
+                <td>
+                    {% if item.is_double_door %}
+                        <span class="badge text-bg-secondary">כפולה</span>
+                        {% if item.direction or item.opening %}
+                            <span class="small">{{ item.direction }}|{{ item.opening }}</span>
+                        {% endif %}
+                    {% elif item.direction or item.opening %}
+                        {{ item.direction }} | {{ item.opening }}
+                    {% else %}
+                        -
+                    {% endif %}
+                </td>
+                <td>{{ item.bottom_correction }}</td>
+                <td>
+                    <span class="{% if item.is_custom_lock %}text-danger fw-bold{% else %}fw-semibold{% endif %}">
+                        {{ item.lock_height }}
+                    </span>
+                    {% if grp.has_multiple_locks and item.lock_name %}
+                        <div class="small text-muted">{{ item.lock_name }}</div>
+                    {% endif %}
+                </td>
+                <td>
+                    <span dir="ltr"
+                          class="{% if item.is_custom_hinges %}text-danger fw-bold{% else %}fw-semibold{% endif %}">
+                        {{ item.hinge_heights }}
+                    </span>
+                    {% if grp.has_multiple_hinges and item.hinge_name %}
+                        <div class="small text-muted">{{ item.hinge_name }}</div>
+                    {% endif %}
+                </td>
+                <td class="text-start small">
+                    {{ item.comment }}
+                    {% if item.has_sketch %}
+                        <span class="badge text-bg-info ms-1">שרטוט</span>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% empty %}
+<div class="alert alert-info text-center mt-4">אין פריטים להצגה בדו"ח הביקורת עבור הזמנה זו.</div>
+{% endfor %}
+</div>
