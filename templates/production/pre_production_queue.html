@@ -120,6 +120,7 @@
                                 {% if stage == 'pending_approval' and row.approve_url %}
                                     <form action="{{ row.approve_url }}" method="post" class="d-inline">
                                         {% csrf_token %}
+                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
                                         <button type="submit" class="btn btn-sm btn-success">
                                             <i class="bi bi-check2-circle me-1"></i>אושר לייצור
                                         </button>

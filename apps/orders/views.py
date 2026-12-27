@@ -878,8 +878,19 @@ class GroupSpecificationViewSet(viewsets.ModelViewSet):
 def order_approve_for_production(request, pk):
     """Transition order from PENDING_APPROVAL to NEW and reset production deadlines."""
     order = get_object_or_404(Order, pk=pk)
-    if order.status != OrderStatus.PENDING_APPROVAL:
+    next_url = (request.POST.get('next') or '').strip()
+
+    def _get_redirect():
+        if next_url and url_has_allowed_host_and_scheme(
+                next_url,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+        ):
+            return redirect(next_url)
         return redirect('order-detail', pk=pk)
+
+    if order.status != OrderStatus.PENDING_APPROVAL:
+        return _get_redirect()
 
     now = timezone.now()
     today = timezone.localdate(now)
@@ -897,7 +908,7 @@ def order_approve_for_production(request, pk):
         old_value=OrderStatus.PENDING_APPROVAL,
         new_value=OrderStatus.NEW,
     )
-    return redirect('order-detail', pk=pk)
+    return _get_redirect()
 
 
 @login_required
