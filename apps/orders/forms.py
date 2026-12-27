@@ -1,4 +1,3 @@
-from datetime import date
 from typing import Dict
 
 from django import forms
@@ -300,31 +299,30 @@ class OrderForm(TooltipFormMixin, forms.ModelForm):
         self.user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
 
+        is_admin = bool(
+            self.user
+            and (
+                    getattr(self.user, 'is_superuser', False)
+                    or getattr(self.user, 'is_admin_user', False)
+                    or getattr(self.user, 'role', None) == 'ADMIN'
+            )
+        )
         is_editable = True
-        today = date.today()
 
         if self.instance and self.instance.pk:
-            # 1. Номер заказа закрыт для редактирования, если статус не NEW
-            if self.instance.status != 'NEW':
-                if 'order_number' in self.fields:
-                    self.fields['order_number'].widget.attrs['readonly'] = True
-
-            # 2. Проверка Grace Period и блокировка по дате / статусу
-            if self.instance.status != 'NEW':
-                prod_date = self.instance.production_start_date
-
-                if hasattr(prod_date, 'date'):
-                    prod_date = prod_date.date()
-
-                if prod_date and prod_date < today:
-                    is_editable = False
-                elif not prod_date:
-                    is_editable = False
-
+            # Non-admin users can edit only paint, handle, and comments once the order leaves pre-production statuses.
+            if self.instance.status not in (OrderStatus.PENDING_APPROVAL, OrderStatus.NEW) and not is_admin:
+                is_editable = False
+                
             c_out = self.instance.color_panel_outside or ''
             c_in = self.instance.color_panel_inside or ''
             if c_in and c_in != c_out:
                 self.initial['is_door_inside_different_color'] = True
+
+        if not is_editable:
+            for field_name in ('order_number', 'customer', 'series', 'front'):
+                if field_name in self.fields:
+                    self.fields[field_name].disabled = True
 
         # Применяем блокировку полей шапки
         if not is_editable:
@@ -578,7 +576,8 @@ class OrderItemsGroupForm(TooltipFormMixin, forms.ModelForm):
             if not can_edit:
                 locked_fields = [
                     'product_type', 'product_family', 'series', 'front',
-                    'basic_color_frames', 'quantity', 'product', 'is_split_installation',
+                    'basic_color_frames', 'quantity', 'product',
+                    'is_split_installation',
                 ]
                 for f in locked_fields:
                     field = self.fields.get(f)

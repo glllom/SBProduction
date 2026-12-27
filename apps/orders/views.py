@@ -1,5 +1,6 @@
 import json
 from typing import cast
+from django.utils import timezone
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -15,6 +16,7 @@ from django.views.generic.base import View
 from django.views.generic.edit import FormMixin
 from rest_framework import viewsets, permissions
 
+from apps.orders.utils import add_israeli_working_days
 from apps.catalog.models import ProductFamily, Series, ProductType
 from apps.production.dashboard_modules import get_dashboard_card_badges
 from .forms import OrderForm, OrderItemsGroupForm, OrderItemForm
@@ -223,6 +225,10 @@ class OrderDetailView(LoginRequiredMixin, DetailView):
         context['group_form'] = OrderItemsGroupForm(order=order, user=user)
         context['can_add_groups'] = (order.status != OrderStatus.CANCELED)
 
+        from apps.production.services import OrderProductionService
+
+        context['rollback_info'] = OrderProductionService.get_rollback_info(order, user=user)
+
         # Annotate edit permission per group
         groups = list(
             order.groups.all().select_related(
@@ -352,7 +358,23 @@ class OrderHeaderUpdateView(LoginRequiredMixin, UpdateView):
         response = super().form_valid(form)
         new_instance = self.object
 
+        if old_instance.handle_id != new_instance.handle_id:
+            from apps.production.warehouse_service import WarehousePackingSlipService
+
+            WarehousePackingSlipService.clear_order_slips(
+                new_instance,
+                user=self.request.user,
+                reason='שינוי ידית',
+            )
+            
         changed_fields = form.changed_data
+        if 'order_number' in changed_fields:
+            from apps.production.models import DoorLabel
+            from apps.production.services import OrderProductionService
+
+            DoorLabel.objects.filter(order=new_instance).update(order_number=new_instance.order_number)
+            OrderProductionService.cleanup_cnc_files(old_instance)
+
         for field in changed_fields:
             old_val = getattr(old_instance, field)
             new_val = getattr(new_instance, field)
@@ -847,3 +869,31 @@ class GroupSpecificationViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+
+
+@login_required
+@require_POST
+def order_approve_for_production(request, pk):
+    """Transition order from PENDING_APPROVAL to NEW and reset production deadlines."""
+    order = get_object_or_404(Order, pk=pk)
+    if order.status != OrderStatus.PENDING_APPROVAL:
+        return redirect('order-detail', pk=pk)
+
+    now = timezone.now()
+    today = timezone.localdate(now)
+
+    order.status = OrderStatus.NEW
+    order.approved_at = now
+    order.completion_date = add_israeli_working_days(today, 10)
+    order.painting_completion_date = add_israeli_working_days(today, 20)
+    order.save(update_fields=['status', 'approved_at', 'completion_date', 'painting_completion_date'])
+
+    OrderChangeLog.objects.create(
+        order=order,
+        user=request.user,
+        field_name='status',
+        old_value=OrderStatus.PENDING_APPROVAL,
+        new_value=OrderStatus.NEW,
+    )
+    return redirect('order-detail', pk=pk)
