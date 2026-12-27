@@ -92,14 +92,14 @@
                             <div class="bg-secondary-subtle px-3 py-1 mb-0 d-flex justify-content-evenly align-items-center">
                                 {% if not hw.is_double_door %}
                                     <div>
-                                        מנעול: <strong class="fs-4 text-danger">{{ hw.lock_name|default:"ללא" }}</strong>
+                                        מנעול: <strong class="fs-4 text-dark">{{ hw.lock_name|default:"ללא" }}</strong>
                                         {% if hw.lock_height %}
                                             <span class="fs-5 fw-bold ms-2 text-danger">{{ hw.lock_height|floatformat }}</span>
                                         {% endif %}
                                     </div>
                                 {% endif %}
                                 <div class="{% if hw.is_double_door %}w-100{% endif %}">
-                                    צירים: <strong class="fs-4 text-danger">{{ hw.hinge_name|default:"ללא" }}</strong>
+                                    צירים <strong class="fs-4 text-dark">{{ hw.hinge_name|default:"ללא" }}:</strong>
                                     {% if hw.hinge_heights_display %}
                                         <span class="fs-5 fw-bold ms-2 text-danger" dir="ltr">{{ hw.hinge_heights_display }}</span>
                                     {% endif %}
