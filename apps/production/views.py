@@ -2352,3 +2352,17 @@ def order_labels_print(request, pk):
         'message': f'נשלחו והודפסו {len(printed_ids)} מדבקות בהצלחה.',
         'batch_stats': get_order_label_batch_stats(order),
     })
+
+
+@login_required
+@require_POST
+def order_rollback_last_launch(request, pk):
+    """Откатывает последний запуск заказа/батча в производство."""
+    order = get_object_or_404(Order, pk=pk)
+    try:
+        msg = OrderProductionService.rollback_last_launch(order, user=request.user)
+        messages.success(request, msg)
+    except (ValueError, OrderValidationError) as e:
+        for err in getattr(e, 'errors', [str(e)]):
+            messages.error(request, err)
+    return redirect('order-detail', pk=pk)

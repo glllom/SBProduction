@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 
 class OrderStatus(models.TextChoices):
+    PENDING_APPROVAL = 'PENDING_APPROVAL', 'ממתין לאישור / מדידות'
     NEW = 'NEW', 'חדש'
     IN_PRODUCTION = 'IN_PRODUCTION', 'בייצור'
     PHASE1_PRODUCTION = 'PHASE1_PRODUCTION', 'ייצור שלב א'
@@ -72,9 +73,16 @@ class Order(models.Model):
     status = models.CharField(
         max_length=30,
         choices=OrderStatus.choices,
-        default=OrderStatus.NEW,
+        default=OrderStatus.PENDING_APPROVAL,
         db_index=True,
         verbose_name="סטטוס",
+    )
+    approved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name="תאריך אישור לייצור",
+        help_text="זמן המעבר מממתין לאישור לסטטוס חדש",
     )
 
     production_start_date = models.DateField(
@@ -134,9 +142,22 @@ class Order(models.Model):
     def is_editable_by(self, user) -> bool:
         if not user or not user.is_authenticated:
             return False
-        if user.is_superuser or getattr(user, 'role', None) == 'ADMIN':
+        if user.is_superuser or getattr(user, 'is_admin_user', False) or getattr(user, 'role', None) == 'ADMIN':
             return True
-        return self.status in [OrderStatus.NEW, OrderStatus.PHASE1_READY]
+        return self.status in (OrderStatus.PENDING_APPROVAL, OrderStatus.NEW)
+
+    @property
+    def can_start_production(self) -> bool:
+        if self.status in (OrderStatus.PENDING_APPROVAL, OrderStatus.CANCELED):
+            return False
+        if self.status == OrderStatus.PHASE1_READY:
+            return self.groups.filter(
+                production_state__in=[
+                    OrderItemsGroup.ProductionState.NEW,
+                    OrderItemsGroup.ProductionState.IN_PRODUCTION,
+                ]
+            ).exists()
+        return self.groups.filter(production_state=OrderItemsGroup.ProductionState.NEW).exists()
 
     def save(self, *args, **kwargs):
         from apps.orders.utils import add_israeli_working_days
@@ -199,19 +220,6 @@ class Order(models.Model):
             return self.series.available_frames
         from apps.catalog.models import Material
         return Material.objects.all().order_by('name')
-
-    @property
-    def can_start_production(self) -> bool:
-        if self.status == OrderStatus.CANCELED:
-            return False
-        if self.status == OrderStatus.PHASE1_READY:
-            return self.groups.filter(
-                production_state__in=[
-                    OrderItemsGroup.ProductionState.NEW,
-                    OrderItemsGroup.ProductionState.IN_PRODUCTION,
-                ]
-            ).exists()
-        return self.groups.filter(production_state=OrderItemsGroup.ProductionState.NEW).exists()
 
     @property
     def production_action_label(self) -> str:
@@ -410,11 +418,7 @@ class OrderItemsGroup(models.Model):
                 or getattr(user, 'role', None) == 'ADMIN'
         ):
             return True
-        if self.production_state in (self.ProductionState.NEW, self.ProductionState.WAITING):
-            return True
-        if not self.batch_date:
-            return False
-        return self.batch_date == date.today()
+        return self.production_state in (self.ProductionState.NEW, self.ProductionState.WAITING)
 
     def save(self, *args, **kwargs):
         from apps.orders.services import sync_group_items

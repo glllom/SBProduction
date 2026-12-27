@@ -5,6 +5,7 @@ from .dashboard_modules import (
     analytics_dashboard_view,
     delayed_orders_view,
     warehouse_hub_view,
+    pre_production_queue_view,
 )
 
 app_name = 'production'
@@ -15,11 +16,13 @@ urlpatterns = [
          name='order-transfer-to-production'),
 
     # Жизненный цикл и завершение этапов
+    path('pre-production/', pre_production_queue_view, name='pre-production-queue'),
     path('order/<int:pk>/complete-phase1/', views.order_complete_phase1, name='order-complete-phase1'),
     path('order/<int:pk>/complete-production/', views.order_complete_production, name='order-complete-production'),
     path('order/<int:pk>/group/<int:group_id>/toggle-state/', views.group_toggle_state, name='group-toggle-state'),
     path('order/<int:pk>/check-validation/', views.order_check_validation, name='order-check-validation'),
     path('orders/<int:order_id>/station-note/', views.save_station_note, name='save-station-note'),
+    path('order/<int:pk>/rollback-last-launch/', views.order_rollback_last_launch, name='order-rollback-last-launch'),
 
     # Отчеты и документы
     path('order/<int:pk>/station-report/', views.station_report, name='station-report'),

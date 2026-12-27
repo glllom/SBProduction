@@ -241,7 +241,8 @@ $(document).ready(function () {
             const structuralSelectors =
                 'select[name="product_type"], select[name="product_family"], select[name="series"], ' +
                 'select[name="front"], select[name="basic_color_frames"], select[name="product"], ' +
-                'input[name="quantity"], input[name="is_split_installation"], input[name="is_special_detail"]';
+                'input[name="quantity"], input[name="is_split_installation"], input[name="is_special_detail"], ' +
+                'textarea[name="comments"]';
 
             if (!canEditGroup) {
                 $groupModal.find(structuralSelectors).prop('disabled', true);
@@ -254,8 +255,8 @@ $(document).ready(function () {
                 if ($groupModal.find('.alert-grace-period').length === 0) {
                     $groupModal.find('.modal-body').prepend(
                         '<div class="alert alert-warning alert-grace-period mb-2 p-1" role="alert">' +
-                        '<i class="bi bi-lock-fill me-2"></i> הקבוצה נעולה לעריכה כללית (עבר תאריך הייצור). ' +
-                        'ניתן לערוך <strong>נתוני צביעה בלבד</strong>.</div>'
+                        '<i class="bi bi-lock-fill me-2"></i> הקבוצה בייצור ונעולה לעריכה כללית. ' +
+                        'ניתן לערוך <strong>נתוני צביעה בלבד</strong> (או לבטל את ההורדה האחרונה).</div>'
                     );
                 }
             } else {

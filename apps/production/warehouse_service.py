@@ -9,7 +9,7 @@ from apps.orders.models import (
     OrderItem,
     OrderItemsGroup,
     OrderWarehouseItem,
-    OrderWarehouseSlip,
+    OrderWarehouseSlip, OrderChangeLog,
 )
 from apps.production.engine import OrderSpecEngine
 from apps.production.engine.cache import OrderReferenceCache
@@ -711,3 +711,34 @@ class WarehousePackingSlipService:
             mode_key = str(h.get_prop('lock_mode') or '').strip().upper()
             mapping[(h.common_name.strip(), len_key, mode_key)].append(h)
         return mapping
+
+    @classmethod
+    @transaction.atomic
+    def clear_order_slips(cls, order: Order, user=None, reason: str = '') -> int:
+        """Deletes all warehouse slips (DRAFT and LOCKED) and resets warehouse state."""
+        slips = list(order.warehouse_slips.all().order_by('number'))
+        deleted_count = len(slips)
+        has_items = order.warehouse_items.exists()
+
+        if not deleted_count and not has_items:
+            return 0
+
+        slip_numbers = ', '.join(f"#{s.number}" for s in slips)
+
+        # Cascade-delete slips and clean up any orphaned items without a slip.
+        order.warehouse_slips.all().delete()
+        order.warehouse_items.all().delete()
+
+        order.warehouse_state = Order.WarehouseState.UNINITIALIZED
+        order.warehouse_locked_at = None
+        order.warehouse_locked_by = None
+        order.save(update_fields=['warehouse_state', 'warehouse_locked_at', 'warehouse_locked_by'])
+
+        OrderChangeLog.objects.create(
+            order=order,
+            user=user if (user and getattr(user, 'is_authenticated', False)) else None,
+            field_name='warehouse_slips',
+            old_value=f"תעודות: {slip_numbers}" if slip_numbers else "פריטי ליקוט",
+            new_value=f"DELETED ({reason})" if reason else "DELETED",
+        )
+        return deleted_count

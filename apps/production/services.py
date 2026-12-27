@@ -773,3 +773,290 @@ class OrderProductionService:
             ).update(production_state=OrderItemsGroup.ProductionState.COMPLETED)
             cls._transition_order_status(order, OrderStatus.COMPLETED, user=user)
         return order
+
+    @staticmethod
+    def _is_admin_user(user) -> bool:
+        return bool(
+            user
+            and getattr(user, 'is_authenticated', False)
+            and (
+                    getattr(user, 'is_superuser', False)
+                    or getattr(user, 'is_admin_user', False)
+                    or getattr(user, 'role', None) == 'ADMIN'
+            )
+        )
+
+    @classmethod
+    def get_rollback_info(cls, order, user=None) -> Optional[dict]:
+        """
+        Возвращает описание доступного отката последнего запуска или None, если откат недоступен.
+        Для менеджера — только запуски за сегодняшний день; для админа — без ограничения по дате.
+        """
+        allowed_statuses = {
+            OrderStatus.IN_PRODUCTION,
+            OrderStatus.PHASE1_PRODUCTION,
+            OrderStatus.PHASE2_PRODUCTION,
+            OrderStatus.COMPLETION_PRODUCTION,
+        }
+        if order.status not in allowed_statuses:
+            return None
+
+        is_admin = cls._is_admin_user(user)
+        today = timezone.localdate()
+
+        in_prod_qs = order.groups.filter(
+            production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION,
+            batch_number__isnull=False,
+        )
+
+        # Режим A: откат перехода PHASE1_READY -> PHASE2_PRODUCTION (когда нет обычных групп в производстве)
+        if order.status == OrderStatus.PHASE2_PRODUCTION:
+            regular_last_batch = (
+                in_prod_qs.filter(is_split_installation=False)
+                .aggregate(m=models.Max('batch_number'))['m']
+            )
+            if regular_last_batch is None:
+                phase2_log = (
+                    order.changelogs.filter(
+                        field_name='status',
+                        new_value=OrderStatus.PHASE2_PRODUCTION,
+                    )
+                    .order_by('-timestamp', '-id')
+                    .first()
+                )
+                if not is_admin:
+                    if not phase2_log or timezone.localdate(phase2_log.timestamp) != today:
+                        return None
+                return {
+                    'mode': 'PHASE2_TRANSITION',
+                    'batch_number': None,
+                    'group_ids': list(in_prod_qs.values_list('id', flat=True)),
+                    'button_label': "ביטול מעבר לשלב ב'",
+                    'confirm_message': (
+                        "לבטל את המעבר לשלב ב' ולהחזיר את ההזמנה לסטטוס 'שלב א מוכן'?\n"
+                        "המדבקות, נתוני המעקב והסנאפשוט של שלב ב' יימחקו, ותעודות ליקוט נעולות ייפתחו לעריכה."
+                    ),
+                }
+            last_batch = regular_last_batch
+        else:
+            last_batch = in_prod_qs.aggregate(m=models.Max('batch_number'))['m']
+
+        if last_batch is None:
+            return None
+
+        batch_groups = list(in_prod_qs.filter(batch_number=last_batch))
+        if not batch_groups:
+            return None
+
+        if not is_admin:
+            if any(g.batch_date != today for g in batch_groups):
+                return None
+
+        return {
+            'mode': 'BATCH',
+            'batch_number': last_batch,
+            'group_ids': [g.id for g in batch_groups],
+            'button_label': f"ביטול הורדה אחרונה (מנה {last_batch})",
+            'confirm_message': (
+                f"לבטל את ההורדה לייצור של מנה #{last_batch} ({len(batch_groups)} קבוצות)?\n"
+                "הקבוצות יחזרו לסטטוס 'חדש', המדבקות והמעקב של מנה זו יימחקו, "
+                "ותעודות ליקוט נעולות הקשורות אליה ייפתחו לעריכה ללא מחיקת שורות."
+            ),
+        }
+
+    @staticmethod
+    def _prune_batch_from_snapshots(order, batch_number: int, phase: str) -> None:
+        from apps.production.models import OrderSpecificationSnapshot
+
+        if phase == 'phase1':
+            target_types = [OrderSpecificationSnapshot.SnapshotType.PHASE1]
+        else:
+            target_types = [
+                OrderSpecificationSnapshot.SnapshotType.PHASE2,
+                OrderSpecificationSnapshot.SnapshotType.PHASE2_COMPLETION,
+            ]
+
+        batch_key = str(batch_number)
+        for snap in OrderSpecificationSnapshot.objects.filter(
+                order=order,
+                snapshot_type__in=target_types,
+        ):
+            spec_data = snap.spec_data
+            if not isinstance(spec_data, dict):
+                continue
+            batches = spec_data.get('batches')
+            if not isinstance(batches, dict) or batch_key not in batches:
+                continue
+
+            updated_batches = dict(batches)
+            updated_batches.pop(batch_key, None)
+            if not updated_batches:
+                snap.delete()
+            else:
+                updated_spec = dict(spec_data)
+                updated_spec['batches'] = updated_batches
+                snap.spec_data = updated_spec
+                snap.save(update_fields=['spec_data'])
+
+    @staticmethod
+    def _unlock_slips_for_groups(order, group_ids: List[int], user=None, reason: str = '') -> int:
+        from apps.orders.models import OrderWarehouseSlip
+        from apps.production.warehouse_service import WarehousePackingSlipService
+
+        if not group_ids:
+            return 0
+
+        locked_slips = list(
+            order.warehouse_slips.filter(
+                state=OrderWarehouseSlip.State.LOCKED,
+                groups__id__in=group_ids,
+            ).distinct()
+        )
+        for slip in locked_slips:
+            old_ver = slip.version
+            slip.state = OrderWarehouseSlip.State.DRAFT
+            slip.version = old_ver + 1
+            slip.locked_at = None
+            slip.locked_by = None
+            slip.save(update_fields=['state', 'version', 'locked_at', 'locked_by'])
+
+            OrderChangeLog.objects.create(
+                order=order,
+                user=user,
+                field_name=f'warehouse_slip_{slip.number}',
+                old_value=f'LOCKED (גרסה {old_ver})',
+                new_value=f'UNLOCKED ({reason}) -> גרסה {slip.version}' if reason else f'UNLOCKED -> גרסה {slip.version}',
+            )
+
+        if locked_slips:
+            WarehousePackingSlipService.sync_order_warehouse_state(order)
+
+        return len(locked_slips)
+
+    @classmethod
+    @transaction.atomic
+    def rollback_last_launch(cls, order, user=None) -> str:
+        """
+        Откатывает последний запуск в производство (один батч или переход на фазу 2).
+        """
+        from apps.orders.models import Order
+        from apps.production.models import DoorLabel, ItemStationProgress, OrderSpecificationSnapshot
+
+        locked_order = Order.objects.select_for_update().get(pk=order.pk)
+        info = cls.get_rollback_info(locked_order, user=user)
+        if not info:
+            raise OrderValidationError(
+                "לא ניתן לבטל את ההורדה האחרונה (ניתן לבטל רק הורדה שבוצעה היום, או דרך מנהל מערכת)."
+            )
+
+        old_status = locked_order.status
+        mode = info['mode']
+        group_ids = info['group_ids']
+
+        # --- Режим A: откат PHASE2_PRODUCTION -> PHASE1_READY ---
+        if mode == 'PHASE2_TRANSITION':
+            ItemStationProgress.objects.filter(item__group__order=locked_order).delete()
+            DoorLabel.objects.filter(order=locked_order).delete()
+            OrderSpecificationSnapshot.objects.filter(
+                order=locked_order,
+                snapshot_type__in=[
+                    OrderSpecificationSnapshot.SnapshotType.PHASE2,
+                    OrderSpecificationSnapshot.SnapshotType.PHASE2_COMPLETION,
+                ],
+            ).delete()
+            unlocked_count = cls._unlock_slips_for_groups(
+                locked_order, group_ids, user=user, reason="ביטול שלב ב'"
+            )
+
+            locked_order.status = OrderStatus.PHASE1_READY
+            locked_order.save(update_fields=['status'])
+            cls.cleanup_cnc_files(locked_order)
+
+            OrderChangeLog.objects.create(
+                order=locked_order,
+                user=user,
+                field_name='status',
+                old_value=old_status,
+                new_value=OrderStatus.PHASE1_READY,
+            )
+
+            msg = "המעבר לשלב ב' בוטל וההזמנה הוחזרה לסטטוס 'שלב א מוכן'."
+            if unlocked_count:
+                msg += f" נפתחו לעריכה {unlocked_count} תעודות ליקוט."
+            return msg
+
+        # --- Режим B: откат последнего активного батча ---
+        last_batch = info['batch_number']
+
+        OrderItemsGroup.objects.filter(id__in=group_ids).update(
+            production_state=OrderItemsGroup.ProductionState.NEW,
+            batch_number=None,
+            batch_date=None,
+        )
+        ItemStationProgress.objects.filter(item__group_id__in=group_ids).delete()
+        DoorLabel.objects.filter(order=locked_order, order_item__group_id__in=group_ids).delete()
+
+        unlocked_count = cls._unlock_slips_for_groups(
+            locked_order, group_ids, user=user, reason=f"ביטול מנה #{last_batch}"
+        )
+
+        has_remaining_in_prod = locked_order.groups.filter(
+            production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION
+        ).exists()
+        has_completed = locked_order.groups.filter(
+            production_state=OrderItemsGroup.ProductionState.COMPLETED
+        ).exists()
+
+        max_other_batch = (
+                locked_order.groups.exclude(batch_number__isnull=True)
+                .aggregate(m=models.Max('batch_number'))['m']
+                or 0
+        )
+        locked_order.current_batch = max_other_batch + 1
+        update_fields = ['current_batch']
+
+        if not has_remaining_in_prod and not has_completed:
+            locked_order.status = OrderStatus.NEW
+            locked_order.production_start_date = None
+            update_fields.extend(['status', 'production_start_date'])
+            OrderSpecificationSnapshot.objects.filter(order=locked_order).delete()
+        else:
+            phase = 'phase1' if old_status == OrderStatus.PHASE1_PRODUCTION else 'phase2'
+            cls._prune_batch_from_snapshots(locked_order, last_batch, phase=phase)
+
+            if old_status == OrderStatus.COMPLETION_PRODUCTION and not has_remaining_in_prod and has_completed:
+                prev_log = (
+                    locked_order.changelogs.filter(
+                        field_name='status',
+                        new_value=OrderStatus.COMPLETION_PRODUCTION,
+                        old_value__in=[OrderStatus.COMPLETED, OrderStatus.PARTIALLY_READY],
+                    )
+                    .order_by('-timestamp', '-id')
+                    .first()
+                )
+                locked_order.status = prev_log.old_value if prev_log else OrderStatus.COMPLETED
+                update_fields.append('status')
+
+        locked_order.save(update_fields=update_fields)
+        cls.cleanup_cnc_files(locked_order)
+
+        OrderChangeLog.objects.create(
+            order=locked_order,
+            user=user,
+            field_name=f'batch_{last_batch}_rollback',
+            old_value=f'IN_PRODUCTION ({len(group_ids)} קבוצות)',
+            new_value='NEW (בוטל)',
+        )
+        if locked_order.status != old_status:
+            OrderChangeLog.objects.create(
+                order=locked_order,
+                user=user,
+                field_name='status',
+                old_value=old_status,
+                new_value=locked_order.status,
+            )
+
+        msg = f"ההורדה של מנה #{last_batch} בוטלה והקבוצות הוחזרו לסטטוס 'חדש'."
+        if unlocked_count:
+            msg += f" נפתחו לעריכה {unlocked_count} תעודות ליקוט."
+        return msg

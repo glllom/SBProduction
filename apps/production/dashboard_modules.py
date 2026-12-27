@@ -31,12 +31,14 @@ from apps.orders.models import (
     OrderWarehouseItem,
     OrderWarehouseSlip,
 )
+from apps.orders.utils import add_israeli_working_days
 from apps.production.models import ItemStationProgress, StationStatus
 from apps.production.warehouse_service import WarehousePackingSlipService
 
 ACTIVE_ORDER_EXCLUDE_STATUSES = (OrderStatus.COMPLETED, OrderStatus.CANCELED)
 ACTIVE_GROUP_EXCLUDE_STATES = (OrderItemsGroup.ProductionState.CANCELED,)
 AT_RISK_DAYS = 3
+PRE_PRODUCTION_SLA_DAYS = 2
 
 
 def _safe_reverse(candidates: tuple[str, ...], args=None, fallback: str = '') -> str:
@@ -185,6 +187,28 @@ def get_dashboard_card_badges() -> dict:
         .count()
     )
 
+    pre_prod_orders = Order.objects.filter(
+        status__in=(OrderStatus.PENDING_APPROVAL, OrderStatus.NEW),
+    ).only('id', 'status', 'created_at', 'approved_at')
+
+    pending_approval_total = 0
+    pending_approval_overdue = 0
+    new_orders_total = 0
+    new_orders_overdue = 0
+
+    for order in pre_prod_orders:
+        if order.status == OrderStatus.PENDING_APPROVAL:
+            pending_approval_total += 1
+            base_date = timezone.localdate(order.created_at)
+            if today > add_israeli_working_days(base_date, PRE_PRODUCTION_SLA_DAYS):
+                pending_approval_overdue += 1
+        else:
+            new_orders_total += 1
+            ref_dt = order.approved_at or order.created_at
+            base_date = timezone.localdate(ref_dt)
+            if today > add_israeli_working_days(base_date, PRE_PRODUCTION_SLA_DAYS):
+                new_orders_overdue += 1
+
     return {
         'delayed_count': delayed_count,
         'at_risk_count': at_risk_count,
@@ -193,6 +217,10 @@ def get_dashboard_card_badges() -> dict:
         'warehouse_unprinted': warehouse_unprinted,
         'active_doors_count': active_doors,
         'active_orders_count': active_orders.count(),
+        'pending_approval_total': pending_approval_total,
+        'pending_approval_overdue': pending_approval_overdue,
+        'new_orders_total': new_orders_total,
+        'new_orders_overdue': new_orders_overdue,
     }
 
 
@@ -746,3 +774,110 @@ def analytics_dashboard_view(request):
         'status_breakdown': status_breakdown,
     }
     return render(request, 'production/analytics_dashboard.html', context)
+
+
+@login_required
+def pre_production_queue_view(request):
+    """Queue of pre-production orders (PENDING_APPROVAL and NEW) with 2-working-day SLA tracking."""
+    today = timezone.localdate()
+    stage = (request.GET.get('stage') or 'pending_approval').strip().lower()
+    if stage not in ('pending_approval', 'new'):
+        stage = 'pending_approval'
+
+    only_overdue = request.GET.get('only_overdue') in ('1', 'true', 'on')
+    search_q = (request.GET.get('q') or '').strip()
+
+    orders_qs = (
+        Order.objects.filter(status__in=(OrderStatus.PENDING_APPROVAL, OrderStatus.NEW))
+        .annotate(
+            active_doors=Count(
+                'groups__items',
+                filter=Q(groups__items__state=OrderItem.ItemState.ACTIVE)
+                       & ~Q(groups__production_state=OrderItemsGroup.ProductionState.CANCELED),
+                distinct=True,
+            ),
+            groups_count=Count(
+                'groups',
+                filter=~Q(groups__production_state=OrderItemsGroup.ProductionState.CANCELED),
+                distinct=True,
+            ),
+        )
+        .order_by('created_at', 'id')
+    )
+
+    if search_q:
+        orders_qs = orders_qs.filter(
+            Q(order_number__icontains=search_q) | Q(customer__icontains=search_q)
+        )
+
+    kpi = {
+        'pending_total': 0,
+        'pending_overdue': 0,
+        'new_total': 0,
+        'new_overdue': 0,
+    }
+    rows = []
+
+    target_status = (
+        OrderStatus.PENDING_APPROVAL if stage == 'pending_approval' else OrderStatus.NEW
+    )
+
+    for order in orders_qs:
+        is_pending = order.status == OrderStatus.PENDING_APPROVAL
+        ref_dt = order.created_at if is_pending else (order.approved_at or order.created_at)
+        base_date = timezone.localdate(ref_dt)
+        deadline = add_israeli_working_days(base_date, PRE_PRODUCTION_SLA_DAYS)
+        days_diff = (deadline - today).days
+        is_overdue = days_diff < 0
+
+        if is_pending:
+            kpi['pending_total'] += 1
+            if is_overdue:
+                kpi['pending_overdue'] += 1
+        else:
+            kpi['new_total'] += 1
+            if is_overdue:
+                kpi['new_overdue'] += 1
+
+        if order.status != target_status:
+            continue
+        if only_overdue and not is_overdue:
+            continue
+
+        if is_overdue:
+            days_late = abs(days_diff)
+            sla_label = f'באיחור {days_late} ימים' if days_late > 1 else 'באיחור יום אחד'
+            severity = 'danger'
+        elif days_diff == 0:
+            sla_label = 'יעד היום'
+            severity = 'warning'
+        else:
+            sla_label = f'נותרו {days_diff} ימים'
+            severity = 'success'
+
+        rows.append({
+            'order': order,
+            'base_date': base_date,
+            'deadline': deadline,
+            'days_diff': days_diff,
+            'is_overdue': is_overdue,
+            'sla_label': sla_label,
+            'severity': severity,
+            'active_doors': order.active_doors or 0,
+            'groups_count': order.groups_count or 0,
+            'order_url': _order_detail_url(order.id),
+            'approve_url': _safe_reverse(('order-approve',), args=[order.id]),
+        })
+
+    rows.sort(key=lambda r: (not r['is_overdue'], r['deadline'], r['order'].id))
+
+    context = {
+        'today': today,
+        'stage': stage,
+        'only_overdue': only_overdue,
+        'search_q': search_q,
+        'sla_days': PRE_PRODUCTION_SLA_DAYS,
+        'kpi': kpi,
+        'rows': rows,
+    }
+    return render(request, 'production/pre_production_queue.html', context)

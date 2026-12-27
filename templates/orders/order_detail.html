@@ -164,11 +164,20 @@
                 </div>
             </div>
         </div>
-        <!-- 3. Футер паспорта: производственные действия -->
+        <!-- 3. Order passport footer: production actions -->
         {% if groups or order.status != 'NEW' and order.status != 'CANCELED' %}
             <div class="d-flex flex-wrap align-items-center justify-content-start gap-2 py-2 px-3 border-top"
                  style="background-color: var(--sb-bg)">
-                {% if order.can_start_production %}
+                {% if order.status == 'PENDING_APPROVAL' %}
+                    <form action="{% url 'order-approve' order.pk %}"
+                          method="post"
+                          class="d-inline">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success fw-semibold">
+                            <i class="bi bi-check2-circle me-1"></i>אושר לעבודה
+                        </button>
+                    </form>
+                {% elif order.can_start_production %}
                     {% if order.status == 'PHASE1_READY' %}
                         <a href="{% url 'production:order-transfer-to-production' order.pk %}"
                            class="btn btn-accent fw-semibold">
@@ -187,23 +196,20 @@
                        title="בדיקת תקינות הנתונים של ההזמנה">
                         <i class="bi bi-list-task me-1"></i>בדיקת תקינות
                     </a>
-                {% endif %}
-                {% if not order.can_start_production %}
-                    {% if order.status == 'PHASE1_PRODUCTION' %}
-                        <a href="{% url 'production:order-complete-phase1' order.pk %}"
-                           class="btn btn-primary fw-semibold"
-                           data-bs-toggle="tooltip"
-                           title="סיום שלב א' של ההזמנה">
-                            <i class="bi bi-check-circle me-1"></i>סיום שלב א'
-                        </a>
-                    {% elif order.status == 'IN_PRODUCTION' or order.status == 'PHASE2_PRODUCTION' or order.status == 'COMPLETION_PRODUCTION' or order.status == 'PARTIALLY_READY' %}
-                        <a href="{% url 'production:order-complete-production' order.pk %}"
-                           class="btn btn-primary fw-semibold"
-                           data-bs-toggle="tooltip"
-                           title="סיום תהליך הייצור והעברה למוכן למשלוח">
-                            <i class="bi bi-check-all me-1"></i>סיום ייצור
-                        </a>
-                    {% endif %}
+                {% elif order.status == 'PHASE1_PRODUCTION' %}
+                    <a href="{% url 'production:order-complete-phase1' order.pk %}"
+                       class="btn btn-primary fw-semibold"
+                       data-bs-toggle="tooltip"
+                       title="סיום שלב א' של ההזמנה">
+                        <i class="bi bi-check-circle me-1"></i>סיום שלב א'
+                    </a>
+                {% elif order.status == 'IN_PRODUCTION' or order.status == 'PHASE2_PRODUCTION' or order.status == 'COMPLETION_PRODUCTION' or order.status == 'PARTIALLY_READY' %}
+                    <a href="{% url 'production:order-complete-production' order.pk %}"
+                       class="btn btn-primary fw-semibold"
+                       data-bs-toggle="tooltip"
+                       title="סיום תהליך הייצור והעברה למוכן למשלוח">
+                        <i class="bi bi-check-all me-1"></i>סיום ייצור
+                    </a>
                 {% endif %}
                 {% if groups %}
                     <a href="{% url 'order-measurements' order.pk %}"
@@ -213,7 +219,7 @@
                         <i class="bi bi-rulers me-1"></i>טופס מידות
                     </a>
                 {% endif %}
-                {% if order.status != 'NEW' and order.status != 'CANCELED' %}
+                {% if order.status != 'PENDING_APPROVAL' and order.status != 'NEW' and order.status != 'CANCELED' %}
                     <button type="button"
                             class="btn btn-outline-accent fw-semibold px-5"
                             data-bs-toggle="modal"

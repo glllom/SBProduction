@@ -60,6 +60,70 @@
                 </div>
             </a>
         </div>
+        <!-- ממתין לאישור / מדידות -->
+        <div class="col-12 col-sm-6 col-xl-3">
+            <a href="{% url 'production:pre-production-queue' %}?stage=pending_approval"
+               class="text-decoration-none d-block h-100">
+                <div class="card h-100 sb-module-card {% if badges.pending_approval_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
+                    <div class="card-body p-4 d-flex flex-column">
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="sb-stat-icon {% if badges.pending_approval_overdue %}sb-danger{% else %}sb-accent{% endif %}">
+                                <i class="bi bi-rulers"></i>
+                            </span>
+                            <div>
+                                <div class="text-muted small fw-semibold">טרום ייצור</div>
+                                <h5 class="mb-0 text-dark">ממתין לאישור / מדידות</h5>
+                            </div>
+                        </div>
+                        <p class="text-muted small mb-4">הזמנות שנפתחו וממתינות למדידה ואישור מכירות (יעד: 2 ימי עבודה).</p>
+                        <div class="mt-auto d-flex justify-content-between align-items-center">
+                            <span class="{% if badges.pending_approval_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold">
+                                כניסה לתור <i class="bi bi-arrow-left"></i>
+                            </span>
+                            {% if badges.pending_approval_overdue %}
+                                <span class="badge text-bg-danger rounded-pill">{{ badges.pending_approval_overdue }} באיחור</span>
+                            {% elif badges.pending_approval_total %}
+                                <span class="badge text-bg-light border rounded-pill">{{ badges.pending_approval_total }} ממתינות</span>
+                            {% else %}
+                                <span class="badge text-bg-success rounded-pill">תקין</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <!-- הזמנות חדשות להורדה -->
+        <div class="col-12 col-sm-6 col-xl-3">
+            <a href="{% url 'production:pre-production-queue' %}?stage=new"
+               class="text-decoration-none d-block h-100">
+                <div class="card h-100 sb-module-card {% if badges.new_orders_overdue %}border-danger-subtle{% else %}border-primary-subtle{% endif %}">
+                    <div class="card-body p-4 d-flex flex-column">
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="sb-stat-icon {% if badges.new_orders_overdue %}sb-danger{% else %}sb-success{% endif %}">
+                                <i class="bi bi-clipboard-check"></i>
+                            </span>
+                            <div>
+                                <div class="text-muted small fw-semibold">טרום ייצור</div>
+                                <h5 class="mb-0 text-dark">חדשות להורדה לייצור</h5>
+                            </div>
+                        </div>
+                        <p class="text-muted small mb-4">הזמנות מאושרות בסטטוס חדש שטרם הורדו לייצור (יעד: 2 ימי עבודה).</p>
+                        <div class="mt-auto d-flex justify-content-between align-items-center">
+                            <span class="{% if badges.new_orders_overdue %}text-danger{% else %}text-primary{% endif %} small fw-semibold">
+                                כניסה לתור <i class="bi bi-arrow-left"></i>
+                            </span>
+                            {% if badges.new_orders_overdue %}
+                                <span class="badge text-bg-danger rounded-pill">{{ badges.new_orders_overdue }} באיחור</span>
+                            {% elif badges.new_orders_total %}
+                                <span class="badge text-bg-light border rounded-pill">{{ badges.new_orders_total }} לטיפול</span>
+                            {% else %}
+                                <span class="badge text-bg-success rounded-pill">תקין</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
         {% if user.is_staff %}
             <!-- הגדרות וקטלוג -->
             <div class="col-12 col-sm-6 col-xl-3">
