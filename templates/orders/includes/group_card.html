@@ -252,10 +252,10 @@
                     </ul>
                 </div>
                 <button type="button"
-                        class="btn btn-link text-secondary p-1 text-decoration-none"
+                        class="btn btn-link text-secondary p-1 text-decoration-none collapsed"
                         data-bs-toggle="collapse"
                         data-bs-target="#groupCollapse-{{ group.id }}"
-                        aria-expanded="true"
+                        aria-expanded="false"
                         aria-controls="groupCollapse-{{ group.id }}"
                         aria-label="הצג/הסתר קבוצה">
                     <i class="bi bi-chevron-down fs-5 collapse-arrow d-inline-block"></i>
@@ -264,7 +264,7 @@
         </div>
         <!-- Тело карточки группы -->
         <div id="groupCollapse-{{ group.id }}"
-             class="collapse show group-collapse-body"
+             class="collapse group-collapse-body"
              data-bs-parent="">
             <div class="card-body p-0 border-top">
                 <!-- Вкладки на всю ширину карточки -->
@@ -413,7 +413,8 @@
                                     <span class="fw-bold text-success">
                                         {% if group.basic_color_frames %}
                                             {{ group.basic_color_frames.common_name|default:group.basic_color_frames.name }}
-                                            {% if group.basic_color_frames.color %}{{ group.basic_color_frames.color }}{% endif %}
+                                            {% if group.basic_color_frames.color %}
+                                                {{ group.basic_color_frames.color }}{% endif %}
                                         {% else %}
                                             סטנדרט
                                         {% endif %}
