@@ -96,8 +96,9 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
     if not state.product or not state.effective_bom:
         return
 
-    _resolve_frame_material(state, cache)
+    # Apply BOM overrides before resolving frame material so base color is preserved on the new frame group.
     _apply_bom_overrides(state, cache)
+    _resolve_frame_material(state, cache)
 
     bom = state.effective_bom
     spec = state.spec
@@ -260,7 +261,7 @@ def _resolve_frame_material(state: ItemRuntimeState, cache: OrderReferenceCache)
 
 
 def _apply_bom_overrides(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
-    if state.phase == 'phase1' or not state.effective_bom:
+    if not state.effective_bom:
         return
 
     combined_materials = {}
@@ -272,7 +273,7 @@ def _apply_bom_overrides(state: ItemRuntimeState, cache: OrderReferenceCache) ->
             continue
         if isinstance(overrides.get('materials'), dict):
             combined_materials.update(overrides['materials'])
-        if isinstance(overrides.get('pictograms'), dict):
+        if state.phase != 'phase1' and isinstance(overrides.get('pictograms'), dict):
             combined_pictograms.update(overrides['pictograms'])
 
     if not combined_materials and not combined_pictograms:
