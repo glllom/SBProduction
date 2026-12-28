@@ -17,7 +17,7 @@
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
-            font-size: 0.86rem;
+            font-size: 0.84rem;
         }
 
         .verification-report .verif-table thead {
@@ -41,22 +41,11 @@
             font-weight: 700;
             text-align: center;
         }
-
-        .verification-report .verif-order-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px 18px;
-            font-size: 0.88rem;
-            padding: 6px 10px;
-            border: 1px solid #adb5bd;
-            background-color: #fcfcfc;
-            margin-bottom: 10px;
-        }
     </style>
-    <!-- Report header -->
-    <div class="d-flex justify-content-between align-items-center report-header mb-2 pb-2 border-bottom border-dark">
+    <!-- Report header: order number, customer, handle -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 report-header mb-2 pb-2 border-bottom border-dark">
         <div class="d-flex align-items-center gap-2">
-            <span class="badge text-bg-dark fs-6 px-3 py-2">{{ report_label|default:"" }}</span>
+            <span class="badge text-bg-dark fs-6 px-3 py-1">{{ report_label|default:"ביקורת הזמנה" }}</span>
             {% if stage_label %}
                 <span class="text-danger fw-bold">{{ stage_label }}</span>
             {% endif %}
@@ -69,60 +58,23 @@
             {% endif %}
         </div>
         <div>לקוח: <strong>{{ order.customer|default:"-" }}</strong></div>
-        <div class="small text-end">
-            {% if order.completion_date %}
-                <div>תאריך סיום: <strong>{{ order.completion_date|date:"d/m/Y" }}</strong></div>
+        <div>ידית: <strong>{{ order.handle.name|default:"ללא" }}</strong></div>
+    </div>
+    <!-- Order / station comments -->
+    {% if order.comments or station_comment %}
+        <div class="mb-2 px-2 py-1 border bg-light small">
+            {% if order.comments %}
+                <div><strong>הערות להזמנה:</strong> {{ order.comments }}</div>
             {% endif %}
-            {% if order.painting_completion_date %}
-                <div>יעד צביעה: <strong>{{ order.painting_completion_date|date:"d/m/Y" }}</strong></div>
+            {% if station_comment %}
+                <div class="text-danger"><strong>הערות לביקורת:</strong> {{ station_comment }}</div>
             {% endif %}
         </div>
-        {% if order_qr %}
-            <div class="d-flex flex-column align-items-center">
-                <img src="data:image/svg+xml;base64,{{ order_qr }}"
-                     alt="QR"
-                     style="width: 42px;
-                            height: 42px">
-            </div>
-        {% endif %}
-    </div>
-    <!-- Order-level summary -->
-    <div class="verif-order-meta">
-        {% if order.series %}
-            <span><strong>סדרה:</strong> {{ order.series.name }}</span>
-        {% endif %}
-        {% if order.front %}
-            <span><strong>חזית:</strong> {{ order.front.name }}</span>
-        {% endif %}
-        <span><strong>ידית:</strong> {{ order.handle.name|default:"ללא" }}</span>
-        {% if order.color_panel_outside or order.color_panel_inside %}
-            <span>
-                <strong>צבע כנף (הזמנה):</strong>
-                {% if order.color_panel_inside and order.color_panel_inside != order.color_panel_outside %}
-                    חוץ: {{ order.color_panel_outside|default:"-" }} | פנים: {{ order.color_panel_inside }}
-                {% else %}
-                    {{ order.color_panel_outside|default:order.color_panel_inside }}
-                {% endif %}
-            </span>
-        {% endif %}
-        {% if order.color_frames %}
-            <span><strong>צבע משקופים (הזמנה):</strong> {{ order.color_frames }}</span>
-        {% endif %}
-        {% if order.comments %}
-            <span class="w-100 border-top pt-1 mt-1">
-                <strong>הערות להזמנה:</strong> {{ order.comments }}
-            </span>
-        {% endif %}
-        {% if station_comment %}
-            <span class="w-100 text-danger">
-                <strong>הערות לביקורת:</strong> {{ station_comment }}
-            </span>
-        {% endif %}
-    </div>
+    {% endif %}
     <!-- Door groups -->
     {% for grp in groups_data %}
         <div class="verif-group-block">
-            <!-- Group subheader: door model, paint, hardware, customizers -->
+            <!-- Group subheader: door model, frame common_name, paint, hardware, customizers -->
             <div class="verif-group-header">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -153,7 +105,7 @@
                         <span class="badge text-bg-dark">{{ grp.items_count }} יח'</span>
                     </div>
                 </div>
-                <!-- Paint & hardware line -->
+                <!-- Hardware & paint line -->
                 <div class="d-flex flex-wrap gap-3 mt-1 pt-1 border-top small">
                     <span>
                         <strong>מנעול:</strong>
@@ -188,28 +140,24 @@
 <!-- Doors measurement & hardware table -->
 <table class="table table-sm table-bordered mb-0 verif-table text-center">
     <colgroup>
-        <col style="width: 4%;">
-        <col style="width: 11%;">
-        <col style="width: 8%;">
-        <col style="width: 6%;">
-        <col style="width: 6%;">
-        <col style="width: 10%;">
-        <col style="width: 6%;">
-        <col style="width: 11%;">
-        <col style="width: 18%;">
+        <col style="width: 5%;">
+        <col style="width: 15%;">
+        <col style="width: 7%;">
+        <col style="width: 12%;">
+        <col style="width: 7%;">
+        <col style="width: 12%;">
+        <col style="width: 22%;">
         <col>
     </colgroup>
     <thead>
         <tr>
             <th>#</th>
-            <th>מיקום</th>
-            <th>רוחב</th>
-            <th>גובה</th>
+            <th>מידות (ר/ג)</th>
             <th>משקוף</th>
             <th>פתיחה</th>
             <th>רווח נוסף</th>
-            <th>מנעול (גובה)</th>
-            <th>צירים (גבהים)</th>
+            <th>מנעול</th>
+            <th>צירים</th>
             <th>הערה</th>
         </tr>
     </thead>
@@ -217,15 +165,13 @@
         {% for item in grp.items %}
             <tr>
                 <td class="fw-bold">{{ item.mark }}</td>
-                <td class="text-start">{{ item.place }}</td>
                 <td class="fw-semibold" dir="ltr">
                     {% if item.width_bottom %}
-                        {{ item.width }} \ {{ item.width_bottom }}
+                        {{ item.width }} ({{ item.width_bottom }}) / {{ item.height }}
                     {% else %}
-                        {{ item.width }}
+                        {{ item.width }} / {{ item.height }}
                     {% endif %}
                 </td>
-                <td class="fw-semibold">{{ item.height }}</td>
                 <td>{{ item.wall }}</td>
                 <td>
                     {% if item.is_double_door %}

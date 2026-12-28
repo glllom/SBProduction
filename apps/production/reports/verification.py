@@ -1,8 +1,8 @@
 """
 Order verification report handler (apps.production.reports.verification).
 
-Combines all manager-entered order/group/item parameters (including all customizers,
-paint options, and measurements) with resolved BOM hardware names and calculated
+Combines manager-entered order/group/item parameters (customizers, paint options,
+and measurements) with resolved BOM hardware names, frame common_name, and calculated
 lock/hinge heights from ProductionSpec.
 """
 
@@ -37,6 +37,22 @@ def _parse_mark_sort_key(item: OrderItem) -> tuple:
     if raw.isdigit():
         return (0, int(raw), item.id)
     return (1, raw, item.id)
+
+
+def _extract_frame_common_name(spec: Any, group: OrderItemsGroup) -> str:
+    """Resolve frame common_name without width/length-specific material suffix."""
+    for b in get_field(spec, 'bom_items', []) or []:
+        if get_field(b, 'tag', '') == 'frame' or get_field(b, 'section', '') == 'frame':
+            cn = str(get_field(b, 'common_name') or '').strip()
+            if cn:
+                return cn
+
+    if group.basic_color_frames:
+        cn = (getattr(group.basic_color_frames, 'common_name', '') or '').strip()
+        if cn:
+            return cn
+
+    return str(get_field(spec, 'frame', '') or '').strip()
 
 
 def _extract_group_customizers(group: OrderItemsGroup) -> List[Dict[str, Any]]:
@@ -92,8 +108,8 @@ def _build_paint_info(group: OrderItemsGroup, finish_type: str) -> Dict[str, str
         panel_parts.append(f"פנים: {c_in}")
 
     frame_parts: List[str] = []
-    if group.basic_color_frames:
-        frame_parts.append(str(group.basic_color_frames))
+    if group.basic_color_frames and getattr(group.basic_color_frames, 'color', None):
+        frame_parts.append(str(group.basic_color_frames.color.name).strip())
     if group.frame_paint_option != no_paint:
         frame_parts.append(group.get_frame_paint_option_display())
     c_frame = (group.effective_color_frames or '').strip()
@@ -127,6 +143,7 @@ def build_verification_groups_data(ctx: ReportContext) -> List[Dict[str, Any]]:
             'group__series',
             'group__front',
             'group__basic_color_frames',
+            'group__basic_color_frames__color',
         )
         .prefetch_related('group__customizers__customizer')
         .order_by('group_id', 'id')
@@ -156,7 +173,7 @@ def build_verification_groups_data(ctx: ReportContext) -> List[Dict[str, Any]]:
             spec = spec_by_item_id[item.id]
             lock_name = _clean_hw_name(get_field(spec, 'lock_name', ''))
             hinge_name = _clean_hw_name(get_field(spec, 'hinge_name', ''))
-            frame_name = str(get_field(spec, 'frame', '') or '').strip()
+            frame_name = _extract_frame_common_name(spec, group)
             if not finish_type:
                 finish_type = str(get_field(spec, 'finish_type', '') or '').upper()
 
@@ -193,7 +210,6 @@ def build_verification_groups_data(ctx: ReportContext) -> List[Dict[str, Any]]:
 
             rows.append({
                 'mark': item.mark or '',
-                'place': item.place or '',
                 'width': _fmt_num(width_val),
                 'width_bottom': _fmt_num(width_bottom_val),
                 'height': _fmt_num(height_val),
@@ -243,10 +259,10 @@ def build_verification_groups_data(ctx: ReportContext) -> List[Dict[str, Any]]:
 
 @register_report('verification', label='דו"ח ביקורת הזמנה', aliases=('order_verification',))
 class VerificationStationReport(BaseStationReport):
-    """Universal order verification report attached to the VERIFICATION station."""
+    """Universal portrait order verification report attached to the VERIFICATION station."""
 
     include_template = 'production/includes/report_verification.html'
-    is_portrait = False
+    is_portrait = True
     default_label = 'דו"ח ביקורת הזמנה'
 
     def get_extra_context(self, ctx: ReportContext) -> Dict[str, Any]:
