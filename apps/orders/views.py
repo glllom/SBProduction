@@ -19,7 +19,6 @@ from django.views.generic.edit import FormMixin
 from rest_framework import viewsets, permissions
 
 from apps.catalog.models import ProductFamily, Series, ProductType
-from apps.orders.utils import add_israeli_working_days
 from apps.production.dashboard_modules import get_dashboard_card_badges
 from .forms import OrderForm, OrderItemsGroupForm, OrderItemForm
 from .models import (
@@ -370,6 +369,16 @@ class OrderHeaderUpdateView(LoginRequiredMixin, UpdateView):
             )
 
         changed_fields = form.changed_data
+        if 'completion_date' in changed_fields or 'painting_completion_date' in changed_fields:
+            new_instance.is_manual_dates = True
+            new_instance.save(update_fields=['is_manual_dates'])
+        elif (
+                new_instance.status == OrderStatus.NEW
+                and not new_instance.is_manual_dates
+                and ('front' in changed_fields or 'is_frames_to_paint' in changed_fields)
+        ):
+            new_instance.recalculate_dates()
+            new_instance.save(update_fields=['completion_date', 'painting_completion_date'])
         if 'order_number' in changed_fields:
             from apps.production.models import DoorLabel
             from apps.production.services import OrderProductionService
@@ -876,7 +885,7 @@ class GroupSpecificationViewSet(viewsets.ModelViewSet):
 @login_required
 @require_POST
 def order_approve_for_production(request, pk):
-    """Transition order from PENDING_APPROVAL to NEW and reset production deadlines."""
+    """Transition order from PENDING_APPROVAL to NEW and calculate deadlines from approval date."""
     order = get_object_or_404(Order, pk=pk)
     next_url = (request.POST.get('next') or '').strip()
 
@@ -897,9 +906,14 @@ def order_approve_for_production(request, pk):
 
     order.status = OrderStatus.NEW
     order.approved_at = now
-    order.completion_date = add_israeli_working_days(today, 10)
-    order.painting_completion_date = add_israeli_working_days(today, 20)
-    order.save(update_fields=['status', 'approved_at', 'completion_date', 'painting_completion_date'])
+    order.return_reason = ''
+    order.returned_at = None
+    order.is_manual_dates = False
+    order.recalculate_dates(base_date=today, force=True)
+    order.save(update_fields=[
+        'status', 'approved_at', 'return_reason', 'returned_at',
+        'is_manual_dates', 'completion_date', 'painting_completion_date',
+    ])
 
     OrderChangeLog.objects.create(
         order=order,
@@ -909,6 +923,87 @@ def order_approve_for_production(request, pk):
         new_value=OrderStatus.NEW,
     )
     return _get_redirect()
+
+
+@login_required
+@require_POST
+def order_return_to_pending(request, pk):
+    """Return an order from NEW back to PENDING_APPROVAL with a mandatory reason."""
+    order = get_object_or_404(Order, pk=pk)
+    next_url = (request.POST.get('next') or '').strip()
+    reason = (request.POST.get('return_reason') or '').strip()
+
+    def _get_redirect():
+        if next_url and url_has_allowed_host_and_scheme(
+                next_url,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+        ):
+            return redirect(next_url)
+        return redirect('order-detail', pk=pk)
+
+    if order.status != OrderStatus.NEW:
+        messages.error(request, 'ניתן להחזיר להשלמת נתונים רק הזמנה בסטטוס חדש.')
+        return _get_redirect()
+
+    if not reason:
+        messages.error(request, 'יש לציין סיבה להחזרת ההזמנה.')
+        return _get_redirect()
+
+    order.status = OrderStatus.PENDING_APPROVAL
+    order.return_reason = reason
+    order.returned_at = timezone.now()
+    order.approved_at = None
+    order.completion_date = None
+    order.painting_completion_date = None
+    order.is_manual_dates = False
+    order.save(update_fields=[
+        'status', 'return_reason', 'returned_at', 'approved_at',
+        'completion_date', 'painting_completion_date', 'is_manual_dates',
+    ])
+
+    OrderChangeLog.objects.bulk_create([
+        OrderChangeLog(
+            order=order,
+            user=request.user,
+            field_name='status',
+            old_value=OrderStatus.NEW,
+            new_value=OrderStatus.PENDING_APPROVAL,
+        ),
+        OrderChangeLog(
+            order=order,
+            user=request.user,
+            field_name='return_reason',
+            old_value=None,
+            new_value=reason,
+        ),
+    ])
+    messages.warning(request, f'הזמנה {order.order_number} הוחזרה להשלמת נתונים.')
+    return _get_redirect()
+
+
+@login_required
+def shift_working_days_api(request):
+    """Shift a YYYY-MM-DD date by N Israeli working days for the UI quick-shift buttons."""
+    from datetime import date as dt_date
+    from apps.orders.models import DEFAULT_PAINTING_DAYS
+    from apps.orders.utils import add_israeli_working_days, shift_israeli_working_days
+
+    raw_date = (request.GET.get('date') or '').strip()
+    raw_delta = (request.GET.get('delta') or '0').strip()
+    try:
+        base = dt_date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+        delta = int(raw_delta)
+    except (ValueError, TypeError):
+        return JsonResponse({'status': 'error', 'message': 'Invalid parameters'}, status=400)
+
+    shifted = shift_israeli_working_days(base, delta)
+    painting_shifted = add_israeli_working_days(shifted, DEFAULT_PAINTING_DAYS)
+    return JsonResponse({
+        'status': 'ok',
+        'date': shifted.isoformat(),
+        'painting_date': painting_shifted.isoformat(),
+    })
 
 
 @login_required
@@ -935,14 +1030,18 @@ def order_quick_create(request):
             status=400,
         )
 
+    now = timezone.now()
     order = Order.objects.create(
         order_number=order_number,
         customer=customer,
         status=target_status,
-        approved_at=timezone.now() if target_status == OrderStatus.NEW else None,
+        approved_at=now if target_status == OrderStatus.NEW else None,
     )
 
     if target_status == OrderStatus.NEW:
+        # Recalculate after saving so reverse relations (groups) can be safely queried.
+        order.recalculate_dates(base_date=timezone.localdate(now), force=True)
+        order.save(update_fields=['completion_date', 'painting_completion_date'])
         redirect_url = reverse('order-detail', kwargs={'pk': order.pk})
     else:
         messages.success(request, f'הזמנה {order.order_number} ({order.customer}) נוספה לתור ממתין לאישור.')

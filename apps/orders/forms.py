@@ -243,13 +243,16 @@ class OrderForm(TooltipFormMixin, forms.ModelForm):
             'series',
             'front',
             'handle',
+            'completion_date',
+            'painting_completion_date',
             'color_panel_outside',
             'is_door_inside_different_color',
             'color_panel_inside',
             'is_frames_to_paint',
             'color_frames',
-            'comments'
+            'comments',
         ]
+
         help_texts = {
             'order_number': 'מספר הזמנה ייחודי במערכת (למשל ORD-2026-001)',
             'customer': 'שם הלקוח או הפרויקט',
@@ -266,6 +269,14 @@ class OrderForm(TooltipFormMixin, forms.ModelForm):
         widgets = {
             'order_number': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'מספר הזמנה'}),
             'customer': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'שם הלקוח'}),
+            'completion_date': forms.DateInput(
+                format='%Y-%m-%d',
+                attrs={'type': 'date', 'class': 'form-control form-control-sm', 'id': 'id_completion_date'},
+            ),
+            'painting_completion_date': forms.DateInput(
+                format='%Y-%m-%d',
+                attrs={'type': 'date', 'class': 'form-control form-control-sm', 'id': 'id_painting_completion_date'},
+            ),
             'series': TooltipSelect(attrs={'class': 'form-select'}),
             'front': TooltipSelect(attrs={'class': 'form-select'}),
             'handle': TooltipSelect(attrs={'class': 'form-select'}),
@@ -313,23 +324,19 @@ class OrderForm(TooltipFormMixin, forms.ModelForm):
             # Non-admin users can edit only paint, handle, and comments once the order leaves pre-production statuses.
             if self.instance.status not in (OrderStatus.PENDING_APPROVAL, OrderStatus.NEW) and not is_admin:
                 is_editable = False
-                
+
             c_out = self.instance.color_panel_outside or ''
             c_in = self.instance.color_panel_inside or ''
             if c_in and c_in != c_out:
                 self.initial['is_door_inside_different_color'] = True
 
         if not is_editable:
-            for field_name in ('order_number', 'customer', 'series', 'front'):
+            for field_name in (
+                    'order_number', 'customer', 'series', 'front',
+                    'completion_date', 'painting_completion_date',
+            ):
                 if field_name in self.fields:
                     self.fields[field_name].disabled = True
-
-        # Применяем блокировку полей шапки
-        if not is_editable:
-            self.fields['series'].disabled = True
-            self.fields['front'].disabled = True
-            if 'customer' in self.fields:
-                self.fields['customer'].widget.attrs['readonly'] = True
 
         # Инициализация списка front по series
         series_id = None

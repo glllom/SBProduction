@@ -1,0 +1,33 @@
+{% if order.status == 'NEW' %}
+    <div class="modal fade"
+         id="returnToPendingModal"
+         tabindex="-1"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content" dir="rtl">
+                <form action="{% url 'order-return-to-pending' order.pk %}" method="post">
+                    {% csrf_token %}
+                    <div class="modal-header py-2">
+                        <h6 class="modal-title fw-bold">החזרה להשלמת נתונים</h6>
+                        <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <label for="returnReasonInput" class="form-label small fw-semibold">סיבת ההחזרה</label>
+                        <textarea id="returnReasonInput"
+                                  name="return_reason"
+                                  class="form-control form-control-sm"
+                                  rows="3"
+                                  placeholder="פרט אילו נתונים חסרים או שגויים..."
+                                  required></textarea>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-bs-dismiss="modal">ביטול</button>
+                        <button type="submit" class="btn btn-sm btn-warning fw-semibold">החזר להשלמת נתונים</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+{% endif %}

@@ -198,8 +198,12 @@ class TechnicalSpecService:
 
             spec_dict = spec_obj.model_dump()
             existing_cache['order'] = spec_dict.get('order', {})
-            for b_key, b_items in spec_dict.get('batches', {}).items():
-                existing_cache['batches'][b_key] = b_items
+            if batch_number is None:
+                # Full order rebuild replaces all batches instead of merging over stale keys.
+                existing_cache['batches'] = dict(spec_dict.get('batches', {}))
+            else:
+                for b_key, b_items in spec_dict.get('batches', {}).items():
+                    existing_cache['batches'][b_key] = b_items
 
             OrderSpecificationSnapshot.objects.create(
                 order=order,

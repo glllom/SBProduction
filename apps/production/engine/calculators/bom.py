@@ -213,7 +213,13 @@ def calculate_bom(state: ItemRuntimeState, cache: OrderReferenceCache) -> None:
 
     if state.resolved_frame_material:
         rf = state.resolved_frame_material
-        spec.frame = (rf.common_name or '').strip() or rf.name
+        base = (rf.common_name or '').strip() or rf.name
+        color_name = str(rf.color.name).strip() if getattr(rf, 'color', None) else ''
+        # Append base profile color unless it is already present in the label.
+        if color_name and color_name.lower() not in base.lower():
+            spec.frame = f"{base} {color_name}"
+        else:
+            spec.frame = base
 
     spec.bom_items = bom_items
     spec.profiles = profiles

@@ -1,9 +1,11 @@
 import datetime
 from typing import Optional, Union
+
 import holidays
 
 
-def add_israeli_working_days(start_date: Optional[Union[datetime.date, datetime.datetime]], num_working_days: int) -> Optional[datetime.date]:
+def add_israeli_working_days(start_date: Optional[Union[datetime.date, datetime.datetime]], num_working_days: int) -> \
+Optional[datetime.date]:
     """
     Calculates the target date by adding `num_working_days` Israeli business days,
     excluding Israeli weekends (Friday and Saturday) and Israeli holidays.
@@ -31,4 +33,24 @@ def add_israeli_working_days(start_date: Optional[Union[datetime.date, datetime.
             continue
         added_days += 1
 
+    return current
+
+
+from datetime import date, timedelta
+
+
+def shift_israeli_working_days(start_date: date, delta_days: int) -> date | None:
+    """Shift a date forward or backward by N Israeli working days (Sun-Thu)."""
+    if delta_days == 0:
+        return start_date
+    if delta_days > 0:
+        return add_israeli_working_days(start_date, delta_days)
+
+    current = start_date
+    remaining = abs(delta_days)
+    while remaining > 0:
+        current -= timedelta(days=1)
+        # Skip Friday (4) and Saturday (5); reuse holiday helper if present in utils.py.
+        if current.weekday() not in (4, 5):
+            remaining -= 1
     return current
