@@ -207,7 +207,7 @@ def get_dashboard_card_badges() -> dict:
     for order in pre_prod_orders:
         if order.status == OrderStatus.PENDING_APPROVAL:
             pending_approval_total += 1
-            base_date = timezone.localdate(order.created_at)
+            base_date = timezone.localdate(order.returned_at or order.created_at)
             if today > add_israeli_working_days(base_date, PRE_PRODUCTION_SLA_DAYS):
                 pending_approval_overdue += 1
         else:
@@ -828,7 +828,11 @@ def pre_production_queue_view(request):
 
     for order in orders_qs:
         is_pending = order.status == OrderStatus.PENDING_APPROVAL
-        ref_dt = order.created_at if is_pending else (order.approved_at or order.created_at)
+        ref_dt = (
+            (order.returned_at or order.created_at)
+            if is_pending
+            else (order.approved_at or order.created_at)
+        )
         base_date = timezone.localdate(ref_dt)
         deadline = add_israeli_working_days(base_date, PRE_PRODUCTION_SLA_DAYS)
         days_diff = (deadline - today).days
@@ -869,6 +873,8 @@ def pre_production_queue_view(request):
             'groups_count': order.groups_count or 0,
             'order_url': _order_detail_url(order.id),
             'approve_url': _safe_reverse(('order-approve',), args=[order.id]),
+            'return_reason': order.return_reason,
+            'return_url': _safe_reverse(('order-return-to-pending',), args=[order.id]),
         })
 
     rows.sort(key=lambda r: (not r['is_overdue'], r['deadline'], r['order'].id))

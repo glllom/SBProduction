@@ -1,9 +1,11 @@
 import math
-from datetime import date
 
 from django.conf import settings
 from django.db import models, transaction
 from pydantic import ValidationError
+
+DEFAULT_PRODUCTION_DAYS = 7
+DEFAULT_PAINTING_DAYS = 7
 
 
 class OrderStatus(models.TextChoices):
@@ -98,6 +100,23 @@ class Order(models.Model):
         help_text="תאריך סיום מתוכנן של הצביעה",
     )
 
+    is_manual_dates = models.BooleanField(
+        default=False,
+        verbose_name="תאריכים ידניים",
+        help_text="אם מסומן, המערכת לא תחשב מחדש את תאריכי היעד אוטומטית",
+    )
+    return_reason = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="סיבת החזרה להשלמת נתונים",
+    )
+    returned_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name="תאריך החזרה להשלמת נתונים",
+    )
+
     series = models.ForeignKey('catalog.Series', on_delete=models.SET_NULL, blank=True, null=True, verbose_name="סדרה")
     front = models.ForeignKey('catalog.Front', on_delete=models.SET_NULL, blank=True, null=True,
                               verbose_name="חזית / גימור")
@@ -159,15 +178,63 @@ class Order(models.Model):
             ).exists()
         return self.groups.filter(production_state=OrderItemsGroup.ProductionState.NEW).exists()
 
-    def save(self, *args, **kwargs):
+    @property
+    def needs_painting(self) -> bool:
+        """Return True if any active group (or order header when no groups exist) requires painting."""
+        active_groups = list(
+            self.groups.exclude(
+                production_state=OrderItemsGroup.ProductionState.CANCELED
+            ).select_related('front')
+        )
+        if not active_groups:
+            if self.is_frames_to_paint:
+                return True
+            return bool(self.front and getattr(self.front, 'finish_type', 'PAINT') == 'PAINT')
+
+        no_paint = OrderItemsGroup.PaintOption.NO_PAINT
+        for grp in active_groups:
+            if grp.frame_paint_option != no_paint:
+                return True
+            if grp.panel_paint_option != no_paint:
+                effective_front = grp.front or self.front
+                if getattr(effective_front, 'finish_type', 'PAINT') == 'PAINT':
+                    return True
+        return False
+
+    def recalculate_dates(
+            self,
+            base_date=None,
+            production_days: int = DEFAULT_PRODUCTION_DAYS,
+            painting_days: int = DEFAULT_PAINTING_DAYS,
+            force: bool = False,
+    ) -> None:
+        """Calculate production (+7 working days) and painting (+7 working days after production) deadlines."""
+        from django.utils import timezone
         from apps.orders.utils import add_israeli_working_days
 
-        base_date = self.created_at.date() if self.created_at else date.today()
-        if not self.completion_date:
-            self.completion_date = add_israeli_working_days(base_date, 10)
-        if not self.painting_completion_date:
-            self.painting_completion_date = add_israeli_working_days(base_date, 20)
+        if self.is_manual_dates and not force:
+            return
 
+        if self.status == OrderStatus.PENDING_APPROVAL:
+            self.completion_date = None
+            self.painting_completion_date = None
+            return
+
+        if base_date is not None:
+            ref_date = base_date
+        elif self.approved_at:
+            ref_date = timezone.localdate(self.approved_at)
+        else:
+            ref_date = timezone.localdate()
+
+        self.completion_date = add_israeli_working_days(ref_date, production_days)
+        self.painting_completion_date = (
+            add_israeli_working_days(self.completion_date, painting_days)
+            if self.needs_painting
+            else None
+        )
+
+    def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
 
     @property
@@ -466,12 +533,20 @@ class OrderItemsGroup(models.Model):
                 self.auto_populate_required_customizers()
                 sync_group_items(self)
 
+            if self.order_id and self.order.status == OrderStatus.NEW and not self.order.is_manual_dates:
+                self.order.recalculate_dates()
+                self.order.save(update_fields=['completion_date', 'painting_completion_date'])
+
     def delete(self, *args, **kwargs):
         from apps.orders.services import recalculate_item_marks
 
         order = self.order
         super().delete(*args, **kwargs)
         recalculate_item_marks(order)
+
+        if self.order_id and self.order.status == OrderStatus.NEW and not self.order.is_manual_dates:
+            self.order.recalculate_dates()
+            self.order.save(update_fields=['completion_date', 'painting_completion_date'])
 
     def duplicate(self):
         with transaction.atomic():

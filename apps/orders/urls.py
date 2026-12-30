@@ -42,4 +42,7 @@ urlpatterns = [
          name='order-item-duplicate-measurements'),
     path('items/<int:pk>/cancel/', views.order_item_cancel, name='order-item-cancel'),
 
+    path('<int:pk>/return-to-pending/', views.order_return_to_pending, name='order-return-to-pending'),
+    path('api/shift-working-days/', views.shift_working_days_api, name='shift-working-days-api'),
+
 ]

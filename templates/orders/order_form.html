@@ -59,6 +59,64 @@
                                 {% endif %}
                             </div>
                         </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-6">
+                                <label for="id_completion_date" class="form-label small fw-semibold">סיום ייצור</label>
+                                {{ form.completion_date }}
+                                {% if not form.completion_date.field.disabled %}
+                                    <div class="btn-group btn-group-sm mt-1" role="group">
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_completion_date"
+                                                data-sync-paint="1"
+                                                data-delta="-3">-3</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_completion_date"
+                                                data-sync-paint="1"
+                                                data-delta="-1">-1</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_completion_date"
+                                                data-sync-paint="1"
+                                                data-delta="1">+1</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_completion_date"
+                                                data-sync-paint="1"
+                                                data-delta="3">+3</button>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-6">
+                                <label for="id_painting_completion_date"
+                                       class="form-label small fw-semibold">
+                                    סיום
+                                    צבע
+                                </label>
+                                {{ form.painting_completion_date }}
+                                {% if not form.painting_completion_date.field.disabled %}
+                                    <div class="btn-group btn-group-sm mt-1" role="group">
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_painting_completion_date"
+                                                data-delta="-3">-3</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_painting_completion_date"
+                                                data-delta="-1">-1</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_painting_completion_date"
+                                                data-delta="1">+1</button>
+                                        <button type="button"
+                                                class="btn btn-outline-secondary js-shift-date"
+                                                data-target="#id_painting_completion_date"
+                                                data-delta="3">+3</button>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
                         <!-- Серия, Фасад (Front), Ручка -->
                         <div class="row g-3 mb-3">
                             <div class="col-md-4">
@@ -191,6 +249,8 @@
                                 {% if form.instance.pk %}שמור שינויים{% else %}צור הזמנה{% endif %}
                             </button>
                             <a href="
+
+
 
 
 
@@ -388,6 +448,41 @@
             }
 
             syncOrderFormUI();
+        });
+        document.addEventListener('DOMContentLoaded', function () {
+            const shiftUrl = "{% url 'shift-working-days-api' %}";
+            const paintInput = document.getElementById('id_painting_completion_date');
+            let paintTouchedManually = false;
+
+            if (paintInput) {
+                paintInput.addEventListener('change', function () {
+                    paintTouchedManually = true;
+                });
+            }
+
+            document.querySelectorAll('.js-shift-date').forEach(function (btn) {
+                btn.addEventListener('click', async function () {
+                    const target = document.querySelector(btn.getAttribute('data-target'));
+                    const delta = btn.getAttribute('data-delta');
+                    const syncPaint = btn.getAttribute('data-sync-paint') === '1';
+                    if (!target || target.disabled) return;
+
+                    if (target === paintInput) {
+                        paintTouchedManually = true;
+                    }
+
+                    const params = new URLSearchParams({date: target.value || '', delta: delta});
+                    const res = await fetch(shiftUrl + '?' + params.toString());
+                    const data = await res.json();
+                    if (res.ok && data.status === 'ok') {
+                        target.value = data.date;
+                        // Keep painting deadline +7 working days after production unless edited separately.
+                        if (syncPaint && paintInput && paintInput.value && !paintTouchedManually) {
+                            paintInput.value = data.painting_date;
+                        }
+                    }
+                });
+            });
         });
     </script>
 {% endblock %}

@@ -19,7 +19,6 @@ import io
 import os
 import shutil
 import zipfile
-from datetime import date
 from io import BytesIO
 from typing import Any, List, Optional, Tuple
 
@@ -465,8 +464,8 @@ class OrderProductionService:
 
     @staticmethod
     def _release_groups_to_batch(groups: List[OrderItemsGroup], batch_number: int) -> None:
-        """Фиксирует номер батча, дату запуска и статус IN_PRODUCTION для списка групп."""
-        today = date.today()
+        """Assign batch number, release date, and IN_PRODUCTION state to groups."""
+        today = timezone.localdate()
         OrderItemsGroup.objects.filter(id__in=[g.id for g in groups]).update(
             batch_number=batch_number,
             production_state=OrderItemsGroup.ProductionState.IN_PRODUCTION,
