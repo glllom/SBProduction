@@ -76,6 +76,9 @@
                                         <th style="width: 10%;">פתיחה</th>
                                         <th style="width: 17%;">
                                             מ: <span class="text-danger">{{ spec.lock_name }}</span>
+                                            {% if spec.lock_option_type %}
+                                                <span class="text-dark fw-semibold">({{ spec.lock_option_type }})</span>
+                                            {% endif %}
                                         </th>
                                         <th style="width: 25%;">
                                             צ: <span class="text-danger">{{ spec.hinge_name }}</span>
