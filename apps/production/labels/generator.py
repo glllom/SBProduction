@@ -190,6 +190,7 @@ class DoorLabelGenerator:
         family_code = (getattr(door_family, 'code', '') or '')[:128]
 
         drafts: list[dict[str, Any]] = []
+        spec.lock_option_type = ''
         for role in roles:
             panel = (
                 panels[1]
@@ -294,6 +295,11 @@ class DoorLabelGenerator:
                     draft['lock_name'] = (
                         f'{base_lock_text} {suffix_text}' if base_lock_text else suffix_text
                     )[:128]
+                    if (
+                            l_type == DoorLabel.LabelType.FINISHING
+                            and role in (DoorLabel.LeafRole.SINGLE, DoorLabel.LeafRole.ACTIVE)
+                    ):
+                        spec.lock_option_type = suffix_text
 
                 draft['addons_summary'] = cls._build_addons_summary(spec, ctx, driver, family_code)
                 draft['qr_payload'] = driver.build_qr_payload(ctx)

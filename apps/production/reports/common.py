@@ -16,6 +16,14 @@ import json
 from typing import Any, Dict, List
 
 
+def _hw_key(d: dict) -> tuple:
+    return (
+        d.get('lock_name'),
+        d.get('lock_option_type') or d.get('lock option type') or '',
+        d.get('hinge_name'),
+    )
+
+
 def get_field(obj: Any, key: str, default: Any = None) -> Any:
     """Унифицированно читает поле из dict или объекта (Pydantic ProductionSpec)."""
     return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
