@@ -20,7 +20,7 @@ class CutCoefficientsConfig(BaseModel):
 class CncLimitsConfig(BaseModel):
     """Ограничения габаритов полотна для станков ЧПУ (в сантиметрах)."""
     essepigi_min_w: float = Field(default=60.0, ge=0)
-    essepigi_max_w: float = Field(default=100.0, ge=0)
+    essepigi_max_w: float = Field(default=110.0, ge=0)
     essepigi_min_h: float = Field(default=180.0, ge=0)
     essepigi_max_h: float = Field(default=245.0, ge=0)
 
