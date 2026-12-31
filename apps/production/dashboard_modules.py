@@ -426,6 +426,7 @@ def warehouse_hub_view(request):
                 request,
                 f'תעודת ליקוט #{slip.number} נוצרה בהצלחה עבור הזמנה {order.order_number}.',
             )
+            return redirect(_order_warehouse_url(order.id, slip.id))
         except Exception as exc:
             messages.error(request, f'שגיאה ביצירת תעודת ליקוט: {exc}')
         return redirect('production:warehouse-hub')

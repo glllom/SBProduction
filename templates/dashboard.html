@@ -144,6 +144,35 @@
                 </div>
             </div>
         </div>
+        <!-- מחסן -->
+        <div class="col-12 col-sm-6 col-xl-3">
+            <a href="{% url 'production:warehouse-hub' %}"
+               class="text-decoration-none d-block h-100">
+                <div class="card h-100 sb-module-card border-primary-subtle">
+                    <div class="card-body p-4 d-flex flex-column">
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="sb-stat-icon sb-success"><i class="bi bi-box-seam"></i></span>
+                            <div>
+                                <div class="text-muted small fw-semibold">ניהול ליקוט ופרזול</div>
+                                <h5 class="mb-0 text-dark">מחסן</h5>
+                            </div>
+                        </div>
+                        <p class="text-muted small mb-4">
+                            ניהול תעודות ליקוט, השלמת גוונים, הדפסות למחסנאי וריכוז
+                            דרישות פרזול.
+                        </p>
+                        <div class="mt-auto d-flex justify-content-between align-items-center">
+                            <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
+                            {% if badges.warehouse_pending_count %}
+                                <span class="badge text-bg-warning rounded-pill">{{ badges.warehouse_pending_count }} לטיפול</span>
+                            {% else %}
+                                <span class="badge text-bg-success rounded-pill">מעודכן</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
         {% if user.is_staff %}
             <!-- הגדרות וקטלוג -->
             <div class="col-12 col-sm-6 col-xl-3">
@@ -219,35 +248,6 @@
                                     <span class="badge text-bg-warning rounded-pill">{{ badges.at_risk_count }} בסיכון</span>
                                 {% else %}
                                     <span class="badge text-bg-success rounded-pill">תקין</span>
-                                {% endif %}
-                            </div>
-                        </div>
-                    </div>
-                </a>
-            </div>
-            <!-- מחסן -->
-            <div class="col-12 col-sm-6 col-xl-3">
-                <a href="{% url 'production:warehouse-hub' %}"
-                   class="text-decoration-none d-block h-100">
-                    <div class="card h-100 sb-module-card border-primary-subtle">
-                        <div class="card-body p-4 d-flex flex-column">
-                            <div class="d-flex align-items-center gap-3 mb-3">
-                                <span class="sb-stat-icon sb-success"><i class="bi bi-box-seam"></i></span>
-                                <div>
-                                    <div class="text-muted small fw-semibold">ניהול ליקוט ופרזול</div>
-                                    <h5 class="mb-0 text-dark">מחסן</h5>
-                                </div>
-                            </div>
-                            <p class="text-muted small mb-4">
-                                ניהול תעודות ליקוט, השלמת גוונים, הדפסות למחסנאי וריכוז
-                                דרישות פרזול.
-                            </p>
-                            <div class="mt-auto d-flex justify-content-between align-items-center">
-                                <span class="text-primary small fw-semibold">כניסה לממשק <i class="bi bi-arrow-left"></i></span>
-                                {% if badges.warehouse_pending_count %}
-                                    <span class="badge text-bg-warning rounded-pill">{{ badges.warehouse_pending_count }} לטיפול</span>
-                                {% else %}
-                                    <span class="badge text-bg-success rounded-pill">מעודכן</span>
                                 {% endif %}
                             </div>
                         </div>
