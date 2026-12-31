@@ -316,11 +316,18 @@
                             </a>
                         {% endif %}
                     </div>
-                    <a href="{% url 'order-detail' order.id %}"
-                       class="btn btn-outline-secondary">
-                        <span>חזרה להזמנה</span>
-                        <i class="bi bi-arrow-left ms-1"></i>
-                    </a>
+                    <div class="d-flex align-items-center gap-2">
+                        <a href="{% url 'production:warehouse-hub' %}"
+                           class="btn btn-outline-secondary">
+                            <i class="bi bi-box-seam me-1"></i>
+                            <span>חזרה למרכז מחסן</span>
+                        </a>
+                        <a href="{% url 'order-detail' order.id %}"
+                           class="btn btn-outline-secondary">
+                            <span>להזמנה</span>
+                            <i class="bi bi-arrow-left ms-1"></i>
+                        </a>
+                    </div>
                 </div>
             </div>
         </form>
